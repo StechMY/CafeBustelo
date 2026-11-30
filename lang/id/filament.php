@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'ip_login_count' => 'Jumlah login',
+    'ip_lookup' => 'Cari IP',
+    'ip_account_count' => 'Jumlah akun pengguna IP',
     'system_settings' => 'Pengaturan sistem',
     'activities_and_rewards' => 'Aktivitas & hadiah',
     'product_availability_desc' => 'Atur jam penjualan harian, hari dalam minggu, dan batas jumlah. Menggunakan zona waktu sistem.',

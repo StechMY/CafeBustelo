@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'ip_login_count' => 'Logins',
+    'ip_lookup' => 'IP lookup',
+    'ip_account_count' => 'Accounts using this IP',
     'system_settings' => 'System settings',
     'activities_and_rewards' => 'Activities & rewards',
     'daily_limit' => 'Daily Limit',

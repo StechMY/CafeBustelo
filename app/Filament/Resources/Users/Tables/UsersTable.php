@@ -134,8 +134,19 @@ class UsersTable
                 TextColumn::make('last_login_ip')
                     ->label(__('filament.last_ip'))
                     ->searchable()
-                    ->copyable()
-                    ->placeholder('-')
+                    ->default(__('filament.ip_lookup'))
+                    ->color('primary')
+                    ->action(Action::make('showUserIps')
+                        ->modalHeading(fn (User $record): string => $record->username.' · '.__('filament.ip_login_history'))
+                        ->modalContent(fn (User $record) => view('filament.resources.users.components.ip-history', [
+                            'user' => $record,
+                            'addresses' => $record->loginLogs()
+                                ->where('ip_address', '!=', '')
+                                ->select('ip_address')
+                                ->selectRaw('MAX(login_at) AS last_seen, COUNT(*) AS login_count')
+                                ->groupBy('ip_address')->orderByDesc('last_seen')->orderBy('ip_address')->get(),
+                        ]))
+                        ->modalSubmitAction(false))
                     ->toggleable(),
 
                 TextColumn::make('last_login_at')
@@ -281,12 +292,17 @@ class UsersTable
                             return $query;
                         }
 
-                        return $query->where(function (Builder $query) use ($ip): void {
+                        $ip = trim($ip);
+                        $exact = (bool) filter_var($ip, FILTER_VALIDATE_IP);
+                        $operator = $exact ? '=' : 'like';
+                        $value = $exact ? $ip : "%{$ip}%";
+
+                        return $query->where(function (Builder $query) use ($operator, $value): void {
                             $query
-                                ->where('last_login_ip', 'like', "%{$ip}%")
-                                ->orWhere('registered_ip', 'like', "%{$ip}%")
-                                ->orWhereHas('loginLogs', function (Builder $query) use ($ip): void {
-                                    $query->where('ip_address', 'like', "%{$ip}%");
+                                ->where('last_login_ip', $operator, $value)
+                                ->orWhere('registered_ip', $operator, $value)
+                                ->orWhereHas('loginLogs', function (Builder $query) use ($operator, $value): void {
+                                    $query->where('ip_address', $operator, $value);
                                 });
                         });
                     }),

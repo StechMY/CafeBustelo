@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'ip_login_count' => '登录次数',
+    'ip_lookup' => '查 IP',
+    'ip_account_count' => '关联账号数',
     'system_settings' => '系统设置',
     'activities_and_rewards' => '活动与奖励',
     'daily_limit' => '每日限量 (Daily Limit)',

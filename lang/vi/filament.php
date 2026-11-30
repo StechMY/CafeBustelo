@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'ip_login_count' => 'Số lần đăng nhập',
+    'ip_lookup' => 'Tra cứu IP',
+    'ip_account_count' => 'Số tài khoản dùng IP',
     'system_settings' => 'Cài đặt hệ thống',
     'activities_and_rewards' => 'Hoạt động và phần thưởng',
     'product_availability_desc' => 'Thiết lập giờ bán hằng ngày, ngày trong tuần và giới hạn số lượng. Sử dụng múi giờ hệ thống.',
