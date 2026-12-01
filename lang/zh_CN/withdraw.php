@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'manual_unlock' => '手动解锁',
+    'manual_unlock_confirmation' => '确认取消提现单 #:order，并将全部锁款 :amount 退回 :user 的可提现钱包？',
+    'manual_unlock_failed' => '请刷新提现单，核对代付状态和钱包流水后再试。',
     'mark_failed_payout_paid' => '直接通过 · 已人工付款',
     'mark_paid_description' => '仅用于网关出款失败、且已在网关外人工付款的订单。操作将核销原冻结金额并标记已付款，不会再次出款或退款；完成前会重新核对网关状态。',
     'manual_payment_reference' => '人工付款流水号／凭证',

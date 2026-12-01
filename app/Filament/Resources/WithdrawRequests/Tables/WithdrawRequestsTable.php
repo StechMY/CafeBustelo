@@ -5,6 +5,7 @@ namespace App\Filament\Resources\WithdrawRequests\Tables;
 use App\Filament\Resources\WithdrawRequests\Actions\ConfirmGatewayUnpaidAction;
 use App\Filament\Resources\WithdrawRequests\Actions\MarkFailedPayoutPaidAction;
 use App\Filament\Resources\WithdrawRequests\Actions\RevertManualApprovalAction;
+use App\Filament\Resources\WithdrawRequests\Actions\UnlockFailedCreationAction;
 use App\Models\WithdrawalPayoutAttempt;
 use App\Models\WithdrawRequest;
 use App\Services\PaymentGateway\Qc168Gateway;
@@ -711,6 +712,7 @@ class WithdrawRequestsTable
                     \App\Filament\Resources\WithdrawRequests\Actions\ApproveYdPayWithdrawalAction::make(instant: true),
                     \App\Filament\Resources\WithdrawRequests\Actions\RetryYdPayNotAcceptedAction::make(),
                     \App\Filament\Resources\WithdrawRequests\Actions\RefundYdPayReturnedPayoutAction::make(),
+                    UnlockFailedCreationAction::make(),
                     \App\Filament\Resources\WithdrawRequests\Actions\ConfirmYdPayReturnAction::make(),
                     /*
                     |--------------------------------------------------------------------------

@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'manual_unlock' => 'Mở khóa thủ công',
+    'manual_unlock_confirmation' => 'Hủy yêu cầu rút tiền #:order và hoàn toàn bộ :amount vào ví có thể rút của :user?',
+    'manual_unlock_failed' => 'Vui lòng tải lại yêu cầu rút tiền và kiểm tra trạng thái chi trả cùng lịch sử giao dịch trước khi thử lại.',
     'mark_failed_payout_paid' => 'Duyệt · Đã thanh toán thủ công',
     'mark_paid_description' => 'Chỉ dùng khi giao dịch qua cổng thất bại và đã thanh toán thủ công. Thao tác ghi nhận đã trả và trừ khoản đang khóa, không gửi thêm tiền hoặc hoàn tiền. Trạng thái cổng sẽ được kiểm tra lại.',
     'manual_payment_reference' => 'Mã giao dịch / chứng từ thanh toán thủ công',

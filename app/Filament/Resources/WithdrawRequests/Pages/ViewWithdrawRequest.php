@@ -7,6 +7,7 @@ use App\Filament\Resources\WithdrawRequests\Actions\ConfirmYdPayReturnAction;
 use App\Filament\Resources\WithdrawRequests\Actions\MarkFailedPayoutPaidAction;
 use App\Filament\Resources\WithdrawRequests\Actions\RefundYdPayReturnedPayoutAction;
 use App\Filament\Resources\WithdrawRequests\Actions\RevertManualApprovalAction;
+use App\Filament\Resources\WithdrawRequests\Actions\UnlockFailedCreationAction;
 use App\Filament\Resources\WithdrawRequests\WithdrawRequestResource;
 use App\Models\WithdrawRequest;
 use App\Services\PaymentGateway\Qc168Gateway;
@@ -44,6 +45,7 @@ class ViewWithdrawRequest extends ViewRecord
             \App\Filament\Resources\WithdrawRequests\Actions\ApproveYdPayWithdrawalAction::make(instant: true),
             \App\Filament\Resources\WithdrawRequests\Actions\RetryYdPayNotAcceptedAction::make(),
             RefundYdPayReturnedPayoutAction::make(),
+            UnlockFailedCreationAction::make(),
             ConfirmYdPayReturnAction::make(),
             Action::make('download_ydpay_return_evidence')
                 ->label(__('ydpay.manual_return_download'))

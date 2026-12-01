@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'manual_unlock' => 'Buka kunci secara manual',
+    'manual_unlock_confirmation' => 'Batalkan penarikan #:order dan kembalikan seluruh :amount ke dompet penarikan milik :user?',
+    'manual_unlock_failed' => 'Muat ulang penarikan dan periksa status pembayaran serta riwayat transaksi sebelum mencoba lagi.',
     'mark_failed_payout_paid' => 'Setujui · Sudah Dibayar Manual',
     'mark_paid_description' => 'Hanya untuk pembayaran gateway gagal yang sudah dibayar manual. Tindakan ini menggunakan dana terkunci dan menandai lunas, tanpa pembayaran atau pengembalian dana baru. Status gateway diperiksa kembali.',
     'manual_payment_reference' => 'Referensi / bukti pembayaran manual',

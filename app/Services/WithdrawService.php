@@ -567,6 +567,36 @@ class WithdrawService
         });
     }
 
+    public function unlockFailedCreation(
+        WithdrawRequest $withdrawRequest,
+        AdminUser $adminUser,
+        string $reason,
+        ?string $ip = null,
+    ): WithdrawRequest {
+        $reason = trim($reason);
+        Validator::make(['reason' => $reason], ['reason' => ['required', 'string', 'max:1000']])->validate();
+
+        return DB::transaction(function () use ($withdrawRequest, $adminUser, $reason, $ip): WithdrawRequest {
+            $locked = WithdrawRequest::query()->lockForUpdate()->findOrFail($withdrawRequest->id);
+            Gate::forUser($adminUser)->authorize('cancelGateway', $locked);
+            $attempt = $locked->unlockableCreationAttempt();
+            if (! $attempt) {
+                throw new RuntimeException(__('withdraw.cancel_not_safe'));
+            }
+
+            $entries = WalletTransaction::query()->whereMorphedTo('reference', $locked)->get();
+            $reserve = $entries->firstWhere('type', 'withdraw_request_locked');
+            if (! $reserve || $reserve->user_id !== $locked->user_id
+                || $reserve->wallet_type !== Wallet::TYPE_WITHDRAWABLE || $reserve->amount !== $locked->amount
+                || $reserve->direction !== WalletTransaction::DIRECTION_DEBIT
+                || $entries->contains('direction', WalletTransaction::DIRECTION_CREDIT)) {
+                throw new RuntimeException(__('withdraw.cancel_not_safe'));
+            }
+
+            return $this->cancelPayout($locked, $attempt, $adminUser, $reason, $ip);
+        });
+    }
+
     public function cancelPayout(
         WithdrawRequest $withdrawRequest,
         WithdrawalPayoutAttempt $attempt,

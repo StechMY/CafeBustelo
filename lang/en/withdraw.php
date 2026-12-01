@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'manual_unlock' => 'Manual unlock',
+    'manual_unlock_confirmation' => 'Cancel withdrawal #:order and return the full :amount to the withdrawable wallet of :user?',
+    'manual_unlock_failed' => 'Refresh the withdrawal and verify its payout status and wallet entries before trying again.',
     'mark_failed_payout_paid' => 'Approve · Already Paid Manually',
     'mark_paid_description' => 'For failed gateway payouts already paid outside the gateway. This consumes the existing reserve and marks the withdrawal paid; it does not send another payment or refund. The gateway status is checked again before completion.',
     'manual_payment_reference' => 'Manual payment reference / receipt',

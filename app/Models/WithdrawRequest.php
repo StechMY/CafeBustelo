@@ -205,6 +205,40 @@ class WithdrawRequest extends Model
         return $this->canRetryPayout($usePreloadedCancellationState);
     }
 
+    public function unlockableCreationAttempt(): ?WithdrawalPayoutAttempt
+    {
+        if (! $this->isApproved()
+            || $this->gateway_provider !== self::GATEWAY_QC168
+            || $this->payout_status !== self::PAYOUT_CREATE_FAILED
+            || $this->gateway_payment_status !== WithdrawalPayoutAttempt::STATUS_CREATE_FAILED
+            || blank($this->gateway_current_merchant_order_id)
+            || $this->gateway_completed_at || $this->isManuallySettledPayout()
+            || $this->hasGatewayCancellationLedger(true)) {
+            return null;
+        }
+
+        // An earlier attempt could still pay even if the latest submission failed.
+        $attempts = $this->payoutAttempts;
+        $latest = $attempts->sortByDesc('attempt_no')->first();
+        if ($latest?->merchant_order_id !== $this->gateway_current_merchant_order_id) {
+            return null;
+        }
+
+        foreach ($attempts as $attempt) {
+            if ($attempt->provider !== self::GATEWAY_QC168
+                || $attempt->gateway_status !== WithdrawalPayoutAttempt::STATUS_CREATE_FAILED
+                || $attempt->submitted_at || $attempt->completed_at || filled($attempt->gateway_order_uid)
+                || filled($attempt->gateway_payment_uid)
+                || data_get($attempt->provider_meta, 'submission_definitive_failure') !== true
+                || data_get($attempt->provider_meta, 'provider_result_error') !== true
+                || data_get($attempt->provider_meta, 'order_created') !== false) {
+                return null;
+            }
+        }
+
+        return $latest;
+    }
+
     public function isManuallySettledPayout(): bool
     {
         return filled(data_get($this->gateway_meta, 'manual_payout.completed_at'));

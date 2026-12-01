@@ -1455,6 +1455,79 @@ class Qc168WithdrawalPayoutTest extends TestCase
         $this->assertWallet('retry_complete', '0.00', '0.00');
     }
 
+    public function test_manual_unlock_returns_the_full_failed_reserve_once_and_preserves_another_order(): void
+    {
+        $failed = $this->explicitlyRejectedPayout('unlock');
+        $wallet = $failed->user->wallets()->where('type', Wallet::TYPE_WITHDRAWABLE)->sole();
+        $wallet->update(['balance' => '400.00']);
+        $pending = app(WithdrawService::class)->submit($failed->user, '400.00');
+        $admin = $this->approvalAdmin('unlock-admin', ['ViewAny:WithdrawRequest', 'View:WithdrawRequest', 'CancelGateway:Withdrawal']);
+        $this->actingAs($admin, 'admin');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $calls = count(Http::recorded());
+        Livewire::test(ListWithdrawRequests::class)
+            ->assertActionVisible(TestAction::make('unlock_failed_creation')->table($failed))
+            ->assertActionHidden(TestAction::make('unlock_failed_creation')->table($pending));
+        Livewire::test(ViewWithdrawRequest::class, ['record' => $failed->getRouteKey()])
+            ->assertActionVisible('unlock_failed_creation')
+            ->callAction('unlock_failed_creation', data: ['reason' => 'Confirmed gateway rejection'])
+            ->assertHasNoActionErrors()
+            ->assertActionHidden('unlock_failed_creation');
+
+        $this->assertSame('cancelled', $failed->fresh()->payout_status);
+        $this->assertSame('pending', $pending->fresh()->status);
+        $this->assertWallet('unlock', '1000.00', '400.00');
+        $credit = $failed->gatewayCancellationTransactions()->sole();
+        $this->assertSame('1000.00', $credit->amount);
+        $this->assertSame($admin->id, $credit->meta['admin_user_id']);
+        $this->assertSame('Confirmed gateway rejection', $credit->meta['reason']);
+        $this->assertCount($calls, Http::recorded());
+        $this->expectException(RuntimeException::class);
+        app(WithdrawService::class)->unlockFailedCreation($failed, $admin, 'Duplicate click');
+    }
+
+    public function test_manual_unlock_rechecks_provider_evidence_under_lock(): void
+    {
+        $withdrawal = $this->explicitlyRejectedPayout('unlock-stale');
+        $this->assertNotNull($withdrawal->unlockableCreationAttempt());
+        $attempt = $withdrawal->payoutAttempts()->sole();
+        $attempt->update(['provider_meta' => ['submission_definitive_failure' => true]]);
+        $admin = $this->approvalAdmin('unlock-admin', ['CancelGateway:Withdrawal']);
+        try {
+            app(WithdrawService::class)->unlockFailedCreation($withdrawal, $admin, 'Stale page');
+            $this->fail('Missing provider rejection must block the refund.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame(__('withdraw.cancel_not_safe'), $exception->getMessage());
+        }
+        $this->assertWallet('unlock-stale', '0.00', '1000.00');
+        $this->assertFalse($withdrawal->hasGatewayCancellationLedger());
+    }
+
+    public function test_manual_unlock_requires_the_cancellation_permission(): void
+    {
+        $withdrawal = $this->explicitlyRejectedPayout('unlock-permission');
+        $admin = $this->approvalAdmin('viewer', ['ViewAny:WithdrawRequest', 'View:WithdrawRequest']);
+        $this->actingAs($admin, 'admin');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ViewWithdrawRequest::class, ['record' => $withdrawal->getRouteKey()])
+            ->assertActionHidden('unlock_failed_creation');
+        $this->expectException(AuthorizationException::class);
+        app(WithdrawService::class)->unlockFailedCreation($withdrawal, $admin, 'Unauthorized');
+    }
+
+    public function test_manual_unlock_blocks_a_failed_retry_if_an_earlier_attempt_may_still_pay(): void
+    {
+        $withdrawal = $this->explicitlyRejectedPayout('unlock-retry');
+        $first = $withdrawal->payoutAttempts()->sole();
+        $retry = $first->replicate();
+        $retry->forceFill(['attempt_no' => 2, 'merchant_order_id' => $first->merchant_order_id.'-retry'])->save();
+        $withdrawal->update(['gateway_current_merchant_order_id' => $retry->merchant_order_id]);
+        $this->assertSame($retry->id, $withdrawal->fresh()->unlockableCreationAttempt()?->id);
+        $first->update(['gateway_status' => WithdrawalPayoutAttempt::STATUS_PROCESSING]);
+        $this->assertNull($withdrawal->fresh()->unlockableCreationAttempt());
+        $this->assertWallet('unlock-retry', '0.00', '1000.00');
+    }
+
     public function test_cancel_verifies_final_failure_then_releases_reserve_once(): void
     {
         $withdrawal = $this->approvedAndDispatched('cancel');
