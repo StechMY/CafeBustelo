@@ -170,6 +170,51 @@ class DailyIncomeClaimBoundaryTest extends TestCase
         $this->assertFinalClaimSucceeds($userProduct, totalClaims: 3);
     }
 
+    public function test_midnight_sync_preserves_due_hourly_claims_until_the_real_expiry(): void
+    {
+        $userProduct = $this->createUserProduct([
+            'duration_days_snapshot' => 3,
+            'claimed_days' => 5,
+            'purchased_at' => '2026-12-09 17:10:17',
+            'next_claim_at' => '2026-12-10 23:10:17',
+            'expires_at' => '2026-12-11 23:59:59',
+        ], intervalHours: 5, totalClaims: 10);
+
+        Carbon::setTestNow('2026-12-11 00:01:03');
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $userProduct->refresh();
+        $this->assertSame('active', $userProduct->status);
+        $this->assertSame('active', $userProduct->user->status);
+        $this->assertSame(0, $userProduct->missed_days);
+        $this->assertSame('2026-12-10 23:10:17', $userProduct->next_claim_at->toDateTimeString());
+
+        Carbon::setTestNow('2026-12-11 19:11:00');
+        foreach (range(6, 10) as $slot) {
+            $claim = $this->claimService()->claim($userProduct->user, $userProduct);
+            $this->assertSame($slot, $claim->claim_day_no);
+        }
+        $this->assertSame('expired', $userProduct->fresh()->status);
+    }
+
+    public function test_hourly_product_with_fewer_claims_than_duration_days_does_not_miss_a_day_at_midnight(): void
+    {
+        $userProduct = $this->createUserProduct([
+            'duration_days_snapshot' => 3,
+            'purchased_at' => '2026-12-09 17:10:17',
+            'next_claim_at' => '2026-12-09 22:10:17',
+            'expires_at' => '2026-12-11 23:59:59',
+        ], intervalHours: 5, totalClaims: 10);
+
+        Carbon::setTestNow('2026-12-10 00:01:00');
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $this->assertSame(0, $userProduct->fresh()->missed_days);
+        $this->assertSame('2026-12-09 22:10:17', $userProduct->fresh()->next_claim_at->toDateTimeString());
+
+        Carbon::setTestNow('2026-12-12 00:01:00');
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $this->assertSame('expired', $userProduct->fresh()->status);
+    }
+
     public function test_old_active_record_with_colliding_expiry_can_make_final_claim(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-08-14 16:31:00', 'Asia/Kuala_Lumpur'));

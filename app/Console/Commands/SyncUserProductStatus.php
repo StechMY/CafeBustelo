@@ -56,7 +56,7 @@ class SyncUserProductStatus extends Command
                             ->lockForUpdate()
                             ->first();
 
-                        if (! $locked || $locked->status !== 'active') {
+                        if (! $locked || $locked->status !== 'active' || $locked->isHourlyClaimProduct()) {
                             return;
                         }
 
