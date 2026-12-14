@@ -8,7 +8,6 @@ return [
     'title' => 'Judul',
     'body' => 'Isi pengumuman',
     'saved' => 'Pengumuman di halaman masuk telah disimpan.',
-    'language' => 'Bahasa pengumuman',
     'more' => 'Baca selengkapnya',
     'less' => 'Tampilkan lebih sedikit',
     'support' => 'Jika Anda memerlukan bantuan, silakan hubungi layanan pelanggan.',

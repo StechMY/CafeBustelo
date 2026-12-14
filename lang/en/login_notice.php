@@ -8,7 +8,6 @@ return [
     'title' => 'Title',
     'body' => 'Message',
     'saved' => 'Login page notice saved.',
-    'language' => 'Notice language',
     'more' => 'Read full message',
     'less' => 'Show less',
     'support' => 'If you need help, please contact our support team.',

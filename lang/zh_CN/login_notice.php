@@ -8,7 +8,6 @@ return [
     'title' => '标题',
     'body' => '正文',
     'saved' => '登录页公告已保存',
-    'language' => '公告语言',
     'more' => '展开全文',
     'less' => '收起',
     'support' => '有需要帮助可以联系客服',

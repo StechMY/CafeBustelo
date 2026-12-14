@@ -8,7 +8,6 @@ return [
     'title' => 'Tiêu đề',
     'body' => 'Nội dung',
     'saved' => 'Đã lưu thông báo trên trang đăng nhập.',
-    'language' => 'Ngôn ngữ thông báo',
     'more' => 'Đọc toàn bộ thông báo',
     'less' => 'Thu gọn',
     'support' => 'Nếu cần hỗ trợ, vui lòng liên hệ bộ phận chăm sóc khách hàng.',

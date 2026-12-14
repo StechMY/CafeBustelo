@@ -51,13 +51,10 @@ class LoginNoticeTest extends TestCase
 
         config(['app.supported_locales' => ['en' => [], 'vi' => []]]);
         auth()->shouldUse('web');
-        $response = $this->withSession(['locale' => 'vi'])->get('/login')->assertOk()
-            ->assertSee('notice-ribbon', false)->assertSee("language: 'vi'", false)
+        $this->withSession(['locale' => 'vi'])->get('/login')->assertOk()
+            ->assertSee('notice-ribbon', false)->assertSee('Title Tiếng Việt')
             ->assertSee('<script>example()</script>')->assertDontSee('<script>example()</script>', false)
             ->assertSeeInOrder(['notice-paper', route('contact.index'), 'name="username"'], false);
-        foreach (Setting::LOGIN_NOTICE_LANGUAGES as $locale => $label) {
-            $response->assertSee("Title $label")->assertSee("Message $label")->assertSee(__('login_notice.support', [], $locale));
-        }
         $this->withSession(['team_notice' => [
             'contact_url' => 'https://wa.me/60123456789?text=UID%20123',
             'whatsapp' => '60123456789',
@@ -69,12 +66,35 @@ class LoginNoticeTest extends TestCase
         $data['memorial'] = false;
         Livewire::test(Dashboard::class)->callAction('loginNoticeSettings', $data)->assertHasNoActionErrors();
         auth()->shouldUse('web');
-        $this->get('/login')->assertSee('Updated title')->assertDontSee('notice-ribbon', false);
+        $this->withSession(['locale' => 'en'])->get('/login')->assertSee('Updated title')->assertDontSee('notice-ribbon', false);
         Livewire::test(Dashboard::class)->mountAction('loginNoticeSettings')
             ->set('mountedActions.0.data.enabled', false)->callMountedAction()->assertHasNoActionErrors();
         auth()->shouldUse('web');
         $this->get('/login')->assertDontSee('Updated title')->assertDontSee('notice-paper', false);
         $this->assertSame('Updated title', Setting::loginNotice()['titles']['en']);
+    }
+
+    public function test_only_the_notice_for_the_header_language_is_rendered(): void
+    {
+        $languages = Setting::LOGIN_NOTICE_LANGUAGES;
+        config(['app.supported_locales' => $languages]);
+        $notice = ['enabled' => true];
+        foreach ($languages as $locale => $label) {
+            $notice['titles'][$locale] = "Title $label";
+            $notice['bodies'][$locale] = "Message $label\nDetails $label";
+        }
+        Setting::setValue('login_notice', json_encode($notice, JSON_THROW_ON_ERROR));
+
+        foreach ($languages as $locale => $label) {
+            $this->from('/login')->post(route('locale.update'), ['locale' => $locale])->assertRedirect('/login');
+            $response = $this->get('/login')->assertOk()->assertDontSee('notice-language', false)
+                ->assertSee("Title $label")->assertSee("Message $label")->assertSee("Details $label")
+                ->assertSee(__('login_notice.more', [], $locale))->assertSee(__('login_notice.less', [], $locale))
+                ->assertSee(__('login_notice.support', [], $locale));
+            foreach (array_diff($languages, [$label]) as $other) {
+                $response->assertDontSee("Title $other")->assertDontSee("Message $other");
+            }
+        }
     }
 
     public function test_incomplete_draft_cannot_be_published(): void
