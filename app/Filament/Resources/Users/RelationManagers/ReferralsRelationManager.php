@@ -2,12 +2,14 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
+use App\Support\FilamentSupportScope;
 use Filament\Actions\ViewAction;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class ReferralsRelationManager extends RelationManager
@@ -27,6 +29,7 @@ class ReferralsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query) => FilamentSupportScope::applyToUsersQuery($query))
             ->columns([
                 TextColumn::make('username')
                     ->label(__('filament.username'))

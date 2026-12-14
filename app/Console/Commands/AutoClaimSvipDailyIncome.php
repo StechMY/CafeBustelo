@@ -31,6 +31,7 @@ class AutoClaimSvipDailyIncome extends Command
 
         User::query()
             ->where('status', 'active')
+            ->whereNull('team_paused_at')
             ->whereHas('svipPurchases', function ($query): void {
                 $query
                     ->where('status', SvipPurchase::STATUS_ACTIVE)
@@ -95,6 +96,7 @@ class AutoClaimSvipDailyIncome extends Command
     {
         SvipPurchase::query()
             ->where('status', SvipPurchase::STATUS_ACTIVE)
+            ->whereHas('user', fn ($user) => $user->whereNull('team_paused_at'))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now())
             ->update([

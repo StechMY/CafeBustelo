@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'transfer' => 'Transfer team',
+    'targets' => 'Receiving support accounts',
+    'target_help' => 'Only enabled Support accounts with a linked member and a WhatsApp number are available.',
+    'whatsapp' => 'WhatsApp number',
+    'number_help' => 'Include country code, digits only. Example 60123456789.',
+    'help' => 'Enabled members with active products are divided evenly. Other members wait for manual assignment. Suspended and virtual accounts are excluded. The source admin, linked account and invitation link will be disabled.',
+    'summary' => 'Login paused for :total members, including :manual awaiting manual assignment · :excluded excluded',
+    'confirm' => 'I reviewed the distribution. Pause login and product timers until individual restoration. Keep referral links between members and redirect only the former manager’s eligible future commission.',
+    'execute' => 'Confirm transfer',
+    'changed' => 'The team or recipients changed. Review the distribution again.',
+    'invalid_source' => 'This team is empty, already transferred or contains another manager. Check the links first.',
+    'invalid_target' => 'Choose distinct enabled Support accounts with valid member and WhatsApp details.',
+    'done' => 'Team transferred',
+    'manager' => 'New support',
+    'pending' => 'Awaiting restoration',
+    'unassigned' => 'Awaiting assignment',
+    'assign' => 'Assign support',
+    'assigned' => 'Assigned, awaiting restoration',
+    'restore' => 'Restore access',
+    'restored' => 'Access restored',
+    'restore_help' => 'Verify the member’s identity first. The product schedule resumes with the remaining claims. Existing withdrawal restrictions remain in place.',
+    'contact' => 'Your account is awaiting handover. Contact support to restore access.',
+    'support' => 'Contact support',
+    'invite_disabled' => 'This invitation is no longer available. Contact support.',
+];

@@ -1,0 +1,380 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\AdminUsers\Pages\ListAdminUsers;
+use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Http\Middleware\HumanOnly;
+use App\Models\AdminUser;
+use App\Models\CommissionLevel;
+use App\Models\Contact;
+use App\Models\Product;
+use App\Models\SvipPackage;
+use App\Models\SvipPurchase;
+use App\Models\TeamAssignment;
+use App\Models\User;
+use App\Models\UserProduct;
+use App\Services\CommissionService;
+use App\Services\DailyIncomeClaimService;
+use App\Services\OtpService;
+use App\Services\TeamTransferService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class TeamTransferTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $seq = 0;
+
+    private AdminUser $owner;
+
+    private AdminUser $source;
+
+    private AdminUser $first;
+
+    private AdminUser $second;
+
+    private TeamTransferService $service;
+
+    protected function setUp(): void
+    {
+        foreach (['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:'] as $key => $value) {
+            putenv("$key=$value");
+            $_ENV[$key] = $_SERVER[$key] = $value;
+        }
+        parent::setUp();
+        Http::fake();
+        $this->withoutMiddleware(HumanOnly::class);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->owner = $this->admin(null);
+        $this->source = $this->admin($this->member());
+        $this->source->update(['status' => 'inactive']);
+        $this->first = $this->admin($this->member());
+        $this->second = $this->admin($this->member());
+        $this->service = app(TeamTransferService::class);
+    }
+
+    private function member(?User $parent = null, string $status = 'active', bool $virtual = false): User
+    {
+        $n = ++$this->seq;
+
+        return User::withoutEvents(fn () => User::create([
+            'name' => "Member $n", 'username' => "member$n", 'password' => 'password',
+            'referral_code' => "REF$n", 'referrer_id' => $parent?->id, 'status' => $status, 'is_virtual' => $virtual,
+        ]));
+    }
+
+    private function admin(?User $root): AdminUser
+    {
+        $admin = AdminUser::create(['username' => 'support'.++$this->seq, 'managed_user_id' => $root?->id,
+            'whatsapp' => '6012345678'.$this->seq, 'password' => 'password', 'status' => 'active']);
+        $admin->assignRole(Role::findOrCreate($root ? 'Support' : 'super_admin', 'admin'));
+
+        return $admin;
+    }
+
+    private function product(User $member, int $interval = 24, int $price = 100): UserProduct
+    {
+        $product = Product::create(['name' => 'Test', 'code' => 'P'.++$this->seq, 'product_type' => Product::TYPE_NORMAL,
+            'price' => $price, 'daily_income' => 20, 'duration_days' => 4, 'status' => 'active']);
+
+        return UserProduct::create([
+            'user_id' => $member->id, 'product_id' => $product->id, 'status' => 'active',
+            'price_snapshot' => $price, 'daily_income_snapshot' => 20, 'duration_days_snapshot' => 4,
+            'claim_interval_hours_snapshot' => $interval, 'total_claims_snapshot' => 4,
+            'purchased_at' => now()->subHours($interval), 'next_claim_at' => now(),
+            'expires_at' => now()->addDays(4)->endOfDay(), 'claimed_days' => 0, 'missed_days' => 0,
+        ]);
+    }
+
+    private function transfer(): void
+    {
+        $ids = [$this->first->id, $this->second->id];
+        $preview = $this->service->preview($this->owner, $this->source, $ids);
+        $this->service->execute($this->owner, $this->source, $ids, $preview['signature']);
+    }
+
+    public function test_split_is_individual_reconciled_and_preserves_referrals_and_bans(): void
+    {
+        $parent = $this->member($this->source->managedUser, 'inactive');
+        $a = $this->member($parent);
+        $b = $this->member($a);
+        $c = $this->member($b);
+        $banned = $this->member($a, 'suspended');
+        $virtual = $this->member($a, 'active', true);
+        foreach ([$a, $b, $c, $banned, $virtual] as $member) {
+            $this->product($member);
+        }
+        $this->transfer();
+        $this->assertEqualsCanonicalizing([$a->id, $c->id], $this->first->fresh()->managedDownlineUserIds());
+        $this->assertSame([$b->id], $this->second->fresh()->managedDownlineUserIds());
+        $this->assertSame($a->id, $b->fresh()->referrer_id);
+        $this->assertNull($parent->fresh()->teamAssignment->admin_id);
+        $this->assertSame('suspended', $banned->fresh()->status);
+        $this->assertNull($banned->fresh()->teamAssignment);
+        $this->assertNull($virtual->fresh()->teamAssignment);
+        $this->assertDatabaseCount('team_assignments', 4);
+        $this->service->assign($this->owner, $parent, $this->second->id);
+        $this->service->restore($this->second, $parent);
+        $this->assertSame('inactive', $parent->fresh()->status);
+        $this->assertNull($parent->fresh()->team_paused_at);
+        $this->assertDatabaseCount('wallet_transactions', 0);
+        $this->expectException(AuthorizationException::class);
+        $this->service->restore($this->second, $a);
+    }
+
+    public function test_changed_preview_and_forged_transfers_cannot_commit(): void
+    {
+        $a = $this->member($this->source->managedUser);
+        $this->product($a);
+        $ids = [$this->first->id];
+        $preview = $this->service->preview($this->owner, $this->source, $ids);
+        $this->member($a);
+        try {
+            $this->service->execute($this->owner, $this->source, $ids, $preview['signature']);
+            $this->fail('Stale preview accepted');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('team_transfers', 0);
+            $this->assertNull($a->fresh()->team_paused_at);
+        }
+        $this->expectException(AuthorizationException::class);
+        $this->service->execute($this->first, $this->source, $ids, $preview['signature']);
+    }
+
+    public function test_pause_survives_expiry_midnight_and_automated_claims_and_is_resumed_exactly_once(): void
+    {
+        $this->travelTo(now()->setTime(17, 30));
+        $user = $this->member($this->source->managedUser);
+        $daily = $this->product($user);
+        $daily->update(['next_claim_at' => now()->startOfDay()->addHour()]);
+        $hourly = $this->product($user, 5);
+        $hourly->update(['next_claim_at' => now()->addHour()]);
+        $pass = SvipPackage::create(['name' => 'Auto', 'price' => 123, 'duration_days' => 1, 'is_active' => true]);
+        $svip = SvipPurchase::create(['user_id' => $user->id, 'svip_package_id' => $pass->id,
+            'amount' => 123, 'started_at' => now(), 'expires_at' => now()->addDay(), 'status' => 'active']);
+        $this->transfer();
+        $this->artisan('svip:auto-claim-daily-income')->assertSuccessful();
+        $this->travel(128)->hours();
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $this->artisan('svip:auto-claim-daily-income')->assertSuccessful();
+        $this->assertDatabaseCount('daily_income_claims', 0);
+        $this->assertSame('active', $daily->fresh()->status);
+        $this->assertSame(0, $daily->fresh()->missed_days);
+        $this->assertSame('active', $svip->fresh()->status);
+        $this->service->restore($this->first, $user);
+        $this->assertTrue($hourly->fresh()->next_claim_at->equalTo(now()->addHour()));
+        $this->assertTrue($hourly->fresh()->expires_at->equalTo($hourly->expires_at->copy()->addHours(128)));
+        $this->assertTrue($svip->fresh()->expires_at->equalTo(now()->addDay()));
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $claim = app(DailyIncomeClaimService::class)->claim($user->fresh(), $daily->fresh());
+        $this->assertSame(1, $claim->claim_day_no);
+        $this->assertSame(0, $daily->fresh()->missed_days);
+        $this->expectException(AuthorizationException::class);
+        $this->service->restore($this->first, $user);
+    }
+
+    public function test_only_verified_credentials_receive_contact_details_and_existing_sessions_are_blocked(): void
+    {
+        Contact::create(['name' => 'Customer service', 'type' => Contact::TYPE_LINK, 'status' => Contact::STATUS_ACTIVE,
+            'link' => 'https://example.test/service', 'sort_order' => 1]);
+        $user = $this->member($this->source->managedUser);
+        $this->product($user);
+        $manual = $this->member($user, 'inactive');
+        $user->createToken('old');
+        $this->transfer();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->postJson('/api/v1/login', ['username' => $user->username, 'password' => 'wrong'])
+            ->assertUnauthorized()->assertJsonMissingPath('errors.contact_url');
+        $credentials = ['username' => $user->username, 'password' => 'password'];
+        $this->postJson('/api/v1/login', $credentials)->assertForbidden()
+            ->assertJsonPath('errors.uid', $user->id)->assertJsonPath('errors.whatsapp', $this->first->whatsapp)
+            ->assertJsonMissingPath('data.access_token');
+        $this->postJson('/api/v1/login', ['username' => $manual->username, 'password' => 'password'])
+            ->assertForbidden()->assertJsonPath('errors.code', 'team_transfer_pending')->assertJsonPath('errors.whatsapp', null)
+            ->assertJsonPath('errors.contact_url', 'https://example.test/service');
+        $this->post('/login', $credentials)->assertSessionHas('team_notice.whatsapp', $this->first->whatsapp);
+        $this->assertGuest('web');
+        $this->actingAs($user->fresh(), 'web')->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertGuest('web');
+        $this->service->restore($this->first, $user);
+        $this->postJson('/api/v1/login', $credentials)->assertOk();
+    }
+
+    public function test_commission_follows_only_original_manager_slot_and_respects_product_qualification(): void
+    {
+        foreach ([1 => 10, 2 => 5] as $level => $rate) {
+            CommissionLevel::create(['level' => $level, 'name' => 'Level '.$level, 'rate_percent' => $rate, 'is_active' => true]);
+        }
+        $parent = $this->member($this->source->managedUser);
+        $child = $this->member($parent);
+        $this->product($this->source->managedUser);
+        $this->product($this->first->managedUser, price: 50);
+        $this->product($this->second->managedUser);
+        $p = $this->product($parent);
+        $c = $this->product($child);
+        $this->transfer();
+        $this->service->restore($this->first, $parent);
+        $this->service->restore($this->second, $child);
+        $income = app(DailyIncomeClaimService::class);
+        $income->claim($parent->fresh(), $p);
+        $this->assertDatabaseCount('commission_records', 0);
+        $income->claim($child->fresh(), $c);
+        $this->assertDatabaseHas('commission_records', ['earner_user_id' => $parent->id, 'generation_level' => 1, 'amount' => 2]);
+        $this->assertDatabaseHas('commission_records', ['earner_user_id' => $this->second->managed_user_id, 'generation_level' => 2, 'amount' => 1]);
+        $this->assertDatabaseCount('commission_records', 2);
+        $this->assertDatabaseHas('wallet_transactions', ['type' => 'commission', 'user_id' => $this->second->managed_user_id, 'amount' => 1]);
+    }
+
+    public function test_filament_preview_submit_and_recipient_restoration(): void
+    {
+        $user = $this->member($this->source->managedUser);
+        $this->product($user);
+        $this->member($user, 'inactive');
+        $this->owner->givePermissionTo(Permission::findOrCreate('ViewAny:AdminUser', 'admin'));
+        $this->actingAs($this->owner, 'admin');
+        $action = TestAction::make('transferTeam')->table($this->source);
+        Livewire::test(ListAdminUsers::class)->assertOk()->mountAction($action)
+            ->set('mountedActions.0.data.targets', [(string) $this->first->id])
+            ->assertMountedActionModalSee($this->first->username.' · '.$this->first->managedUser->username.' × 1')
+            ->assertMountedActionModalSee(__('transfer.summary', ['total' => 2, 'manual' => 1, 'excluded' => 0]))
+            ->set('mountedActions.0.data.confirmed', true)
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertNotNull($user->fresh()->team_paused_at);
+        $this->first->givePermissionTo(Permission::findOrCreate('ViewAny:User', 'admin'));
+        $this->actingAs($this->first, 'admin');
+        Livewire::test(ListUsers::class)->assertCanSeeTableRecords([$user])
+            ->callAction(TestAction::make('restoreTeamMember')->table($user))
+            ->assertHasNoActionErrors();
+        $this->assertNull($user->fresh()->team_paused_at);
+    }
+
+    public function test_uid_lookup_and_manual_assignment_are_separate_from_restoring_login(): void
+    {
+        $user = $this->member($this->source->managedUser, 'inactive');
+        $user->update(['username' => 'lookupname', 'referral_code' => 'FINDME']);
+        $other = $this->member($user);
+        $this->product($other);
+        $this->transfer();
+
+        $permission = Permission::findOrCreate('ViewAny:User', 'admin');
+        $this->owner->givePermissionTo($permission);
+        $this->actingAs($this->owner, 'admin');
+        Livewire::test(ListUsers::class)
+            ->filterTable('team_transfer', 'unassigned')
+            ->searchTable((string) $user->id)
+            ->assertCanSeeTableRecords([$user])->assertCanNotSeeTableRecords([$other])
+            ->callAction(TestAction::make('assignSupport')->table($user), ['target' => $this->second->id])
+            ->assertHasNoActionErrors();
+        $this->assertSame($this->second->id, $user->fresh()->teamAssignment->admin_id);
+        $this->assertNotNull($user->fresh()->team_paused_at);
+        $this->first->givePermissionTo($permission);
+        $this->actingAs($this->first, 'admin');
+        Livewire::test(ListUsers::class)->filterTable('team_transfer', 'pending')
+            ->assertCanSeeTableRecords([$other])->assertCanNotSeeTableRecords([$user]);
+    }
+
+    public function test_previous_commission_is_unchanged_when_claim_is_reprocessed_after_transfer(): void
+    {
+        CommissionLevel::create(['level' => 1, 'name' => 'Level 1', 'rate_percent' => 10, 'is_active' => true]);
+        $member = $this->member($this->source->managedUser);
+        $this->product($this->source->managedUser);
+        $this->product($this->first->managedUser);
+        $product = $this->product($member);
+        $claim = app(DailyIncomeClaimService::class)->claim($member, $product);
+        $this->travel(1)->hour();
+        $this->transfer();
+        $this->service->restore($this->first, $member);
+        app(CommissionService::class)->payFromDailyIncomeClaim($member->fresh(), $product, $claim);
+        $this->assertDatabaseCount('commission_records', 1);
+        $this->assertDatabaseHas('commission_records', ['earner_user_id' => $this->source->managed_user_id, 'amount' => 2]);
+        $this->assertDatabaseMissing('wallet_transactions', ['type' => 'commission', 'user_id' => $this->first->managed_user_id]);
+    }
+
+    public function test_large_transfer_splits_771_eligible_members_without_recharge_checks_or_duplicates(): void
+    {
+        $third = $this->admin($this->member());
+        $targets = [$third->id, $this->second->id, $this->first->id];
+        $parent = $this->member($this->source->managedUser);
+        $template = $this->product($parent)->getAttributes();
+        unset($template['id']);
+        $members = $products = [];
+        for ($i = 1; $i <= 1976; $i++) {
+            $members[] = [
+                'id' => 10000 + $i, 'referrer_id' => $parent->id, 'username' => "sample$i",
+                'name' => "Sample $i", 'password' => $parent->password, 'referral_code' => "CODE$i",
+                'status' => $i <= 770 ? 'active' : ($i <= 1960 ? 'inactive' : 'suspended'),
+                'is_virtual' => false,
+            ];
+            if ($i <= 770 || $i > 1967) {
+                $products[] = ['user_id' => 10000 + $i] + $template;
+            }
+        }
+        foreach (array_chunk($members, 100) as $chunk) {
+            DB::table('users')->insert($chunk);
+        }
+        foreach (array_chunk($products, 50) as $chunk) {
+            DB::table('user_products')->insert($chunk);
+        }
+        $preview = $this->service->preview($this->owner, $this->source, $targets);
+        $this->assertSame([257, 257, 257], array_values($preview['distribution']));
+        $this->assertSame(1190, $preview['manual']);
+        $this->assertSame(16, $preview['excluded']);
+        $this->service->execute($this->owner, $this->source, $targets, $preview['signature']);
+        $this->assertSame(1961, User::whereNotNull('team_paused_at')->count());
+        $this->assertSame(1190, TeamAssignment::whereNull('admin_id')->count());
+        foreach ($targets as $target) {
+            $this->assertSame(257, TeamAssignment::where('admin_id', $target)->count());
+        }
+        $this->assertSame(16, User::where('status', 'suspended')->where('referrer_id', $parent->id)->whereNull('team_paused_at')->count());
+        try {
+            $this->service->execute($this->owner, $this->source, $targets, $preview['signature']);
+            $this->fail('Duplicate transfer');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('team_transfers', 1);
+            $this->assertDatabaseCount('team_assignments', 1961);
+        }
+    }
+
+    public function test_invitations_and_second_transfer_keep_original_commission_root_and_pause_start(): void
+    {
+        $member = $this->member($this->source->managedUser);
+        $this->product($member);
+        $this->transfer();
+        $start = $member->fresh()->team_paused_at;
+        $this->assertSame('suspended', $this->source->managedUser->fresh()->status);
+        $this->partialMock(OtpService::class)->shouldNotReceive('verify');
+        $data = [
+            'name' => 'New Member', 'username' => 'newMember', 'phone' => '84912345678',
+            'otp_code' => '123456', 'referral_code' => $this->source->managedUser->referral_code,
+            'password' => 'password123', 'password_confirmation' => 'password123',
+        ];
+        $this->postJson('/api/v1/register', $data)->assertUnprocessable()
+            ->assertJsonPath('errors.referral_code.0', __('transfer.invite_disabled'));
+        $this->from('/register')->post('/register', $data)
+            ->assertSessionHasErrors(['referral_code' => __('transfer.invite_disabled')]);
+        $referrer = TeamTransferService::registrationReferrer($member->referral_code);
+        $new = $this->member($referrer, 'inactive');
+        TeamTransferService::inheritAssignment($new, $referrer);
+        $this->assertSame($this->first->id, $new->teamAssignment->admin_id);
+        $this->assertNull($new->team_paused_at);
+        $this->travel(2)->hours();
+        $targets = [$this->second->id];
+        $preview = $this->service->preview($this->owner, $this->first, $targets);
+        $this->service->execute($this->owner, $this->first, $targets, $preview['signature']);
+        $this->assertSame($this->source->managed_user_id, $member->fresh()->teamAssignment->original_root_id);
+        $this->assertSame($this->second->id, $member->fresh()->teamAssignment->admin_id);
+        $this->assertTrue($member->fresh()->team_paused_at->eq($start));
+        $this->assertCount(2, TeamAssignment::where('user_id', $member->id)->get());
+        $this->assertCount(1, TeamAssignment::where('user_id', $member->id)->where('is_current', true)->get());
+    }
+}

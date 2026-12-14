@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\LoginRequest;
 use App\Http\Requests\Api\RegisterRequest;
+use App\Models\TeamAssignment;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\GoldenEggService;
 use App\Services\OtpService;
+use App\Services\TeamTransferService;
 use App\Services\WelcomeBonusService;
 use App\Support\Api\ApiFormatter;
 use App\Support\Api\ApiResponse;
@@ -28,13 +30,12 @@ class AuthController extends Controller
     ): JsonResponse {
         $data = $request->validated();
 
+        // Reject disabled links before consuming the OTP. Recheck under lock during registration.
+        TeamTransferService::registrationReferrer($data['referral_code']);
         $otpService->verify($data['phone'], 'register', $data['otp_code']);
 
-        $referrer = User::query()
-            ->where('referral_code', $data['referral_code'])
-            ->firstOrFail();
-
-        $user = DB::transaction(function () use ($data, $request, $referrer, $welcomeBonusService, $goldenEggService): User {
+        $user = DB::transaction(function () use ($data, $request, $welcomeBonusService, $goldenEggService): User {
+            $referrer = TeamTransferService::registrationReferrer($data['referral_code'], lock: true);
             $user = User::query()->create([
                 'name' => $data['name'],
                 'username' => $data['username'],
@@ -63,6 +64,7 @@ class AuthController extends Controller
                 ]);
             }
 
+            TeamTransferService::inheritAssignment($user, $referrer);
             $welcomeBonusService->give($user);
             $goldenEggService->registerInvitee($user);
 
@@ -96,6 +98,12 @@ class AuthController extends Controller
 
         if ($user->status === 'suspended') {
             return ApiResponse::error(__('auth.account_suspended'), [], 401);
+        }
+
+        if ($user->team_paused_at) {
+            $notice = TeamAssignment::loginNotice($user);
+
+            return ApiResponse::error($notice['message'], $notice, 403);
         }
 
         $this->recordLogin($request, $user, 'login');

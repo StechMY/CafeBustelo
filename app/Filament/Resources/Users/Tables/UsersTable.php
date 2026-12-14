@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Filament\Actions\SetVirtualRedPacketPrizeAction;
+use App\Filament\Actions\TeamTransferActions;
 use App\Filament\Resources\TreasureChestClaims\TreasureChestClaimResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\TreasureKeyEntry;
@@ -50,6 +51,9 @@ class UsersTable
     {
         return $table
             ->columns([
+                TextColumn::make('id')->label('UID')->sortable()->copyable()
+                    ->searchable(query: fn (Builder $query, string $search) => $query->where('users.id', ctype_digit($search) ? $search : -1)),
+
                 TextColumn::make('username')
                     ->label(__('filament.username'))
                     ->searchable()
@@ -77,6 +81,12 @@ class UsersTable
                         'suspended' => 'danger',
                         default => 'warning',
                     }),
+
+                TextColumn::make('teamAssignment.admin.username')
+                    ->label(__('transfer.manager'))->placeholder('—')
+                    ->description(fn (User $record) => $record->team_paused_at
+                        ? ($record->teamAssignment?->admin_id ? __('transfer.pending') : __('transfer.unassigned'))
+                        : ($record->teamAssignment?->restored_by ? __('transfer.restored') : null)),
 
                 TextColumn::make('referral_code')
                     ->label(__('filament.referral_code'))
@@ -246,6 +256,16 @@ class UsersTable
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
+                SelectFilter::make('team_transfer')
+                    ->label(__('transfer.transfer'))
+                    ->options(['pending' => __('transfer.pending'), 'unassigned' => __('transfer.unassigned')])
+                    ->query(function (Builder $query, array $data): Builder {
+                        return match ($data['value'] ?? null) {
+                            'pending' => $query->whereNotNull('team_paused_at')->whereHas('teamAssignment', fn ($q) => $q->whereNotNull('admin_id')),
+                            'unassigned' => $query->whereNotNull('team_paused_at')->whereHas('teamAssignment', fn ($q) => $q->whereNull('admin_id')),
+                            default => $query,
+                        };
+                    }),
                 SelectFilter::make('status')
                     ->options([
                         'active' => __('filament.active'),
@@ -308,10 +328,13 @@ class UsersTable
                     }),
             ], layout: FiltersLayout::AboveContent)
             ->recordActions([
+                TeamTransferActions::assign(),
+                TeamTransferActions::restore(),
                 ViewAction::make(),
 
                 EditAction::make(),
                 Action::make('login_as_user')
+                    ->visible(fn (User $record) => ! $record->team_paused_at)
                     ->label(__('filament.login_as_user'))
                     ->icon('heroicon-o-arrow-right-on-rectangle')
                     ->color('warning')
@@ -330,6 +353,7 @@ class UsersTable
                     ->openUrlInNewTab(),
 
                 Action::make('toggleStatus')
+                    ->visible(fn (User $record) => ! $record->team_paused_at && $record->status !== 'suspended')
                     ->label(fn(User $record): string => $record->status === 'active' ? __('filament.deactivate') : __('filament.activate'))
                     ->icon(fn(User $record): string => $record->status === 'active'
                         ? 'heroicon-o-no-symbol'
@@ -507,7 +531,9 @@ class UsersTable
                     ->modalCancelActionLabel(__('filament.close'))
                     ->modalContent(fn(User $record) => view('filament.resources.users.components.team-tree', [
                         'record' => $record,
-                        'downlineUsers' => $record->allDownlineUsers(),
+                        'downlineUsers' => FilamentSupportScope::isRestrictedSupport()
+                            ? $record->allDownlineUsers()->whereIn('id', FilamentSupportScope::downlineUserIds())->values()
+                            : $record->allDownlineUsers(),
                     ]))
             ])
             ->toolbarActions([

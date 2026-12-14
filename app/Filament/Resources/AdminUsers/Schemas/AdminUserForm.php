@@ -33,7 +33,14 @@ class AdminUserForm
                                     ->maxLength(255)
                                     ->unique(AdminUser::class, 'username', ignoreRecord: true),
 
+                                TextInput::make('whatsapp')
+                                    ->label(__('transfer.whatsapp'))
+                                    ->helperText(__('transfer.number_help'))
+                                    ->visible(fn () => auth('admin')->user()?->isSuperAdmin())
+                                    ->tel()->maxLength(15)->regex('/^[1-9][0-9]{6,14}$/D'),
+
                                 Select::make('status')
+                                    ->disabled(fn (?AdminUser $record) => $record?->hasTransferredTeam() ?? false)
                                     ->label(__('filament.status'))
                                     ->required()
                                     ->default('active')
@@ -62,6 +69,8 @@ class AdminUserForm
                                     ->required(),
 
                                 Select::make('managed_user_id')
+                                    ->disabled(fn (?AdminUser $record) => ! auth('admin')->user()?->isSuperAdmin()
+                                        || $record?->teamBindingLocked())
                                     ->label(__('filament.managed_referral_user'))
                                     ->options(fn(): array => User::query()
                                         ->orderBy('username')

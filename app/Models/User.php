@@ -84,6 +84,7 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
+            'team_paused_at' => 'datetime',
             'password' => 'hashed',
             'is_virtual' => 'boolean',
             'order_status' => 'boolean',
@@ -273,6 +274,11 @@ class User extends Authenticatable
     public function bonusClaims(): HasMany
     {
         return $this->hasMany(BonusClaim::class);
+    }
+
+    public function teamAssignment(): HasOne
+    {
+        return $this->hasOne(TeamAssignment::class)->where('is_current', true);
     }
 
     public function activeProducts(): HasMany

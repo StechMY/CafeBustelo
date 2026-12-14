@@ -50,6 +50,10 @@ class ProductPurchaseService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($user->team_paused_at || $user->status === 'suspended') {
+                throw new RuntimeException(__('transfer.contact'));
+            }
+
             $lockedProduct = Product::query()
                 ->whereKey($product->id)
                 ->lockForUpdate()

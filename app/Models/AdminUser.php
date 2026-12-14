@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Filament\Models\Contracts\HasName;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Traits\HasRoles;
 
 class AdminUser extends Authenticatable implements FilamentUser, HasName
@@ -28,6 +29,7 @@ class AdminUser extends Authenticatable implements FilamentUser, HasName
         'password',
         'role',
         'managed_user_id',
+        'whatsapp',
         'status',
         'last_login_at',
         'last_login_ip',
@@ -76,7 +78,18 @@ class AdminUser extends Authenticatable implements FilamentUser, HasName
         return $this->isSupport() && filled($this->managed_user_id);
     }
 
-    public function managedDownlineUserIds(?int $maxDepth = null): array
+    public function hasTransferredTeam(): bool
+    {
+        return DB::table('team_transfers')->where('source_admin_id', $this->id)->exists();
+    }
+
+    public function teamBindingLocked(): bool
+    {
+        return $this->hasTransferredTeam()
+            || TeamAssignment::where('admin_id', $this->id)->where('is_current', true)->exists();
+    }
+
+    public function managedDownlineUserIds(?int $maxDepth = null, bool $lock = false): array
     {
         if (! $this->hasDownlineRestriction()) {
             return [];
@@ -84,7 +97,7 @@ class AdminUser extends Authenticatable implements FilamentUser, HasName
 
         $cacheKey = $this->managed_user_id.':'.($maxDepth === null ? 'all' : $maxDepth);
 
-        if (array_key_exists($cacheKey, $this->managedDownlineUserIdsCache)) {
+        if (! $lock && array_key_exists($cacheKey, $this->managedDownlineUserIdsCache)) {
             return $this->managedDownlineUserIdsCache[$cacheKey];
         }
 
@@ -99,20 +112,31 @@ class AdminUser extends Authenticatable implements FilamentUser, HasName
 
             $childIds = User::query()
                 ->whereIn('referrer_id', $parentIds)
+                ->when($lock, fn ($query) => $query->lockForUpdate())
                 ->pluck('id')
                 ->map(fn ($id): int => (int) $id)
                 ->all();
+            $childIds = array_diff($childIds, $result, [(int) $this->managed_user_id]);
 
             if ($childIds === []) {
                 break;
             }
 
-            array_push($result, ...$childIds);
+            array_push($result, ...array_values($childIds));
             $parentIds = $childIds;
             $depth++;
         }
 
-        return $this->managedDownlineUserIdsCache[$cacheKey] = $result;
+        // Management follows individual assignments. Referral ancestry stays intact.
+        $overrides = TeamAssignment::query()->where('is_current', true)
+            ->where(fn ($q) => $q->whereIn('user_id', $result)->orWhere('admin_id', $this->id))
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->get(['user_id', 'admin_id']);
+        $assigned = $overrides->where('admin_id', $this->id)->pluck('user_id')->all();
+
+        return $this->managedDownlineUserIdsCache[$cacheKey] = array_merge(
+            array_diff($result, $overrides->pluck('user_id')->all()), $assigned,
+        );
     }
 
     public function canAccessUserRecord(User $user): bool

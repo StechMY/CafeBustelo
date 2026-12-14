@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\TeamAssignment;
 use App\Models\User;
 use App\Support\Api\ApiResponse;
 use Closure;
@@ -15,7 +16,7 @@ class RejectSuspendedCustomer
     {
         $user = $request->user();
 
-        if (! $user instanceof User || $user->status !== 'suspended') {
+        if (! $user instanceof User || ($user->status !== 'suspended' && ! $user->team_paused_at)) {
             return $next($request);
         }
 
@@ -25,6 +26,16 @@ class RejectSuspendedCustomer
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
+        }
+
+        if ($user->status !== 'suspended') {
+            $notice = TeamAssignment::loginNotice($user);
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return ApiResponse::error($notice['message'], $notice, 403);
+            }
+
+            return redirect()->route('login')->with('team_notice', $notice)
+                ->withErrors(['username' => $notice['message']]);
         }
 
         if ($request->is('api/*') || $request->expectsJson()) {

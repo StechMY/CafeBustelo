@@ -19,10 +19,15 @@ class SyncUserProductStatus extends Command
 
         UserProduct::query()
             ->where('status', 'active')
+            ->whereHas('user', fn ($user) => $user->whereNull('team_paused_at'))
             ->where('expires_at', '<=', $now)
             ->chunkById(500, function ($products) use ($now): void {
                 foreach ($products as $product) {
                     DB::transaction(function () use ($product, $now): void {
+                        if ($product->user()->lockForUpdate()->value('team_paused_at')) {
+                            return;
+                        }
+
                         $locked = UserProduct::query()
                             ->whereKey($product->id)
                             ->lockForUpdate()
@@ -47,10 +52,15 @@ class SyncUserProductStatus extends Command
 
         UserProduct::query()
             ->where('status', 'active')
+            ->whereHas('user', fn ($user) => $user->whereNull('team_paused_at'))
             ->where('next_claim_at', '<', $now->copy()->startOfDay())
             ->chunkById(500, function ($products): void {
                 foreach ($products as $product) {
                     DB::transaction(function () use ($product): void {
+                        if ($product->user()->lockForUpdate()->value('team_paused_at')) {
+                            return;
+                        }
+
                         $locked = UserProduct::query()
                             ->whereKey($product->id)
                             ->lockForUpdate()
@@ -97,6 +107,7 @@ class SyncUserProductStatus extends Command
         if (! $hasActiveProduct) {
             User::query()
                 ->whereKey($userId)
+                ->where('status', 'active')
                 ->update([
                     'status' => 'inactive',
                 ]);

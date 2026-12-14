@@ -58,6 +58,7 @@ class UserForm
                 Section::make(__('filament.referral'))
                     ->schema([
                         Select::make('referrer_id')
+                            ->disabled(fn (?User $record) => $record?->teamAssignment !== null)
                             ->label(__('filament.referred_by'))
                             ->relationship(
                                 name: 'referrer',

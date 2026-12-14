@@ -32,21 +32,30 @@ class CommissionService
         }
 
         $currentUpline = $sourceUser->referrer;
+        $assignment = $currentUpline ? $sourceUser->teamAssignment()->first() : null;
 
         foreach ($commissionLevels as $commissionLevel) {
             if (! $currentUpline) {
                 break;
             }
 
-            $this->tryPayCommission(
-                earner: $currentUpline,
-                sourceUser: $sourceUser,
-                userProduct: $userProduct,
-                claim: $claim,
-                generationLevel: (int) $commissionLevel->level,
-                percentage: (float) $commissionLevel->rate_percent,
-                commissionLevelName: $commissionLevel->name,
-            );
+            // Only substitute the former manager's slot. Keep following the original ancestry.
+            $earner = $currentUpline;
+            if ($assignment && (int) $assignment->original_root_id === $currentUpline->id) {
+                $earner = $assignment->assigned_at && $claim->claimed_at?->gte($assignment->assigned_at)
+                    ? $assignment->commissionUser : null;
+            }
+            if ($earner && $earner->id !== $sourceUser->id) {
+                $this->tryPayCommission(
+                    earner: $earner,
+                    sourceUser: $sourceUser,
+                    userProduct: $userProduct,
+                    claim: $claim,
+                    generationLevel: (int) $commissionLevel->level,
+                    percentage: (float) $commissionLevel->rate_percent,
+                    commissionLevelName: $commissionLevel->name,
+                );
+            }
 
             $currentUpline = $currentUpline->referrer;
         }
@@ -92,7 +101,6 @@ class CommissionService
         }
 
         $alreadyPaid = CommissionRecord::query()
-            ->where('earner_user_id', $earner->id)
             ->where('daily_income_claim_id', $claim->id)
             ->where('generation_level', $generationLevel)
             ->exists();

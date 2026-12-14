@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AdminUsers\Tables;
 
+use App\Filament\Actions\TeamTransferActions;
 use App\Filament\Resources\AdminUsers\AdminUserResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\AdminUser;
@@ -54,6 +55,7 @@ class AdminUsersTable
 
                 ToggleColumn::make('status')
                     ->label(__('filament.active'))
+                    ->disabled(fn (AdminUser $record) => $record->hasTransferredTeam())
                     ->getStateUsing(fn(AdminUser $record): bool => $record->status === 'active')
                     ->updateStateUsing(function (AdminUser $record, bool $state): void {
                         if ($record->hasRole('super_admin') && !auth('admin')->user()?->hasRole('super_admin')) {
@@ -111,7 +113,7 @@ class AdminUsersTable
                     ->color('success')
                     ->visible(function (AdminUser $record): bool {
                         return auth('admin')->user()?->hasRole('super_admin')
-                            && !$record->hasRole('super_admin');
+                            && !$record->hasRole('super_admin') && ! $record->teamBindingLocked();
                     })
                     ->form([
                         TextInput::make('password')
@@ -215,6 +217,7 @@ class AdminUsersTable
 
                         return self::teamView($record->managedUser);
                     }),
+                TeamTransferActions::transfer(),
                 ViewAction::make(),
 
                 EditAction::make()

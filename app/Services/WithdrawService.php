@@ -52,6 +52,10 @@ class WithdrawService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($lockedUser->team_paused_at || ! $lockedUser->canWithdraw() || ! $lockedUser->isActive()) {
+                throw new RuntimeException(__('withdraw.withdraw_disabled'));
+            }
+
             $bankAccount = $lockedUser->bankAccounts()
                 ->where('status', 'active')
                 ->lockForUpdate()

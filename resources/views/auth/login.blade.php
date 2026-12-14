@@ -78,6 +78,12 @@
                                 {{ $message }}
                             </div>
                         @enderror
+                        @if ($url = session('team_notice.contact_url'))
+                            <a href="{{ $url }}" target="_blank" rel="noopener noreferrer"
+                               class="mt-3 block rounded-2xl bg-[#003b7a] px-4 py-3 text-center text-sm font-bold text-white">
+                                {{ session('team_notice.whatsapp') ? 'WhatsApp +'.session('team_notice.whatsapp') : __('transfer.support') }}
+                            </a>
+                        @endif
                     </div>
 
                     <div>

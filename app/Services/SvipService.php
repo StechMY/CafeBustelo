@@ -41,7 +41,7 @@ class SvipService
                 throw new RuntimeException(__('svip.package_not_available'));
             }
 
-            if ($lockedUser->status !== 'active') {
+            if ($lockedUser->status !== 'active' || $lockedUser->team_paused_at) {
                 throw new RuntimeException(__('svip.account_not_active'));
             }
 

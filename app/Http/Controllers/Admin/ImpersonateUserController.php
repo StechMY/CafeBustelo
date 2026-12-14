@@ -16,7 +16,7 @@ class ImpersonateUserController extends Controller
 
         $admin = Auth::guard('admin')->user();
 
-        abort_unless($admin, 403);
+        abort_unless($admin && $admin->status === 'active' && ! $user->team_paused_at, 403);
 
         $nonce = $request->query('nonce');
         $sessionNonce = $request->session()->get('admin_impersonation_nonce.'.$admin->id);

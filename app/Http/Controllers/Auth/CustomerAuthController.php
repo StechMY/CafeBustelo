@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\TeamAssignment;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\GoldenEggService;
 use App\Services\OtpService;
+use App\Services\TeamTransferService;
 use App\Services\WelcomeBonusService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,11 +42,17 @@ class CustomerAuthController extends Controller
 
         if (! Auth::guard('web')->attemptWhen(
             $credentials,
-            function (User $user): bool {
+            function (User $user) use ($request): bool {
                 if ($user->status === 'suspended') {
                     throw ValidationException::withMessages([
                         'username' => __('auth.account_suspended'),
                     ]);
+                }
+
+                if ($user->team_paused_at) {
+                    $notice = TeamAssignment::loginNotice($user);
+                    $request->session()->flash('team_notice', $notice);
+                    throw ValidationException::withMessages(['username' => $notice['message']]);
                 }
 
                 return true;
@@ -125,17 +133,11 @@ class CustomerAuthController extends Controller
                 'confirmed',
             ],
         ]);
+        TeamTransferService::registrationReferrer($data['referral_code']);
         $otpService->verify($data['phone'], 'register', $data['otp_code']);
 
-        $referrer = null;
-
-        if (! empty($data['referral_code'])) {
-            $referrer = User::query()
-                ->where('referral_code', $data['referral_code'])
-                ->first();
-        }
-
-        $user = DB::transaction(function () use ($data, $referrer, $request, $welcomeBonusService, $goldenEggService): User {
+        $user = DB::transaction(function () use ($data, $request, $welcomeBonusService, $goldenEggService): User {
+            $referrer = TeamTransferService::registrationReferrer($data['referral_code'], lock: true);
             $user = User::query()->create([
                 'name' => $data['name'],
                 'username' => $data['username'],
@@ -170,6 +172,7 @@ class CustomerAuthController extends Controller
                 'locked_balance' => 0,
             ]);
 
+            TeamTransferService::inheritAssignment($user, $referrer);
             $welcomeBonusService->give($user);
             $goldenEggService->registerInvitee($user);
 

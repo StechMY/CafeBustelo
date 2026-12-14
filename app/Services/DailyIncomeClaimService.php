@@ -24,6 +24,11 @@ class DailyIncomeClaimService
         string $source = 'manual_claim',
     ): DailyIncomeClaim {
         return DB::transaction(function () use ($user, $userProduct, $source): DailyIncomeClaim {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($user->team_paused_at) {
+                throw new RuntimeException(__('transfer.contact'));
+            }
+
             $lockedUserProduct = UserProduct::query()
                 ->whereKey($userProduct->id)
                 ->lockForUpdate()
@@ -172,7 +177,7 @@ class DailyIncomeClaimService
             ->where('status', 'active')
             ->exists();
 
-        if (!$hasActiveProduct) {
+        if (!$hasActiveProduct && $user->status !== 'suspended') {
             $user->forceFill([
                 'status' => 'inactive',
             ])->save();
