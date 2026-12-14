@@ -27,8 +27,8 @@ class TeamAssignment extends Model
     public function canRestore(AdminUser $actor): bool
     {
         return $this->admin_id !== null && ! $this->restored_at && $this->is_current
-            && $actor->status === 'active' && ($actor->isSuperAdmin()
-                || ($actor->isSupport() && (int) $this->admin_id === $actor->id
+            && ($actor->canManageTeamTransfer('RestoreLogin:TeamTransfer')
+                || ($actor->status === 'active' && $actor->isSupport() && (int) $this->admin_id === $actor->id
                     && (int) $actor->managed_user_id === (int) $this->commission_user_id));
     }
 

@@ -271,6 +271,9 @@ return [
     */
 
     'custom_permissions' => [
+        'Execute:TeamTransfer' => 'Transfer Entire Support Team',
+        'AssignSupport:TeamTransfer' => 'Assign Support To Unassigned Members',
+        'RestoreLogin:TeamTransfer' => 'Restore Login For Assigned Members',
         'Manage:GoldenEgg' => 'Manage Golden Egg Activity',
         'Manage:RedPacket' => 'Manage Red Packet Activity',
         'Audit:Recharge' => 'Audit Recharge',

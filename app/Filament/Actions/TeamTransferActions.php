@@ -17,20 +17,13 @@ use Illuminate\Validation\ValidationException;
 
 class TeamTransferActions
 {
-    private static function owner(): bool
-    {
-        $actor = auth('admin')->user();
-
-        return $actor?->status === 'active' && $actor->isSuperAdmin();
-    }
-
     public static function transfer(): Action
     {
         return Action::make('transferTeam')
             ->label(__('transfer.transfer'))->icon('heroicon-o-arrows-right-left')
-            ->visible(fn (AdminUser $record) => self::owner() && $record->hasDownlineRestriction()
+            ->visible(fn (AdminUser $record) => $record->hasDownlineRestriction()
                 && ! $record->isSuperAdmin() && ! $record->hasTransferredTeam())
-            ->authorize(fn () => self::owner())
+            ->authorize(fn () => auth('admin')->user()?->canManageTeamTransfer('Execute:TeamTransfer') ?? false)
             ->modalHeading(fn (AdminUser $record) => __('transfer.transfer').' · '.$record->username.' / '.$record->managedUser?->username)
             ->modalDescription(__('transfer.help'))
             ->schema([
@@ -83,9 +76,9 @@ class TeamTransferActions
     {
         return Action::make('assignSupport')
             ->label(__('transfer.assign'))->icon('heroicon-o-user-plus')
-            ->visible(fn (User $record) => self::owner() && $record->team_paused_at
+            ->visible(fn (User $record) => $record->team_paused_at
                 && $record->status !== 'suspended' && ! $record->teamAssignment?->admin_id)
-            ->authorize(fn () => self::owner())
+            ->authorize(fn () => auth('admin')->user()?->canManageTeamTransfer('AssignSupport:TeamTransfer') ?? false)
             ->modalHeading(fn (User $record) => __('transfer.assign').' · '.$record->username.' #'.$record->id)
             ->schema([
                 Select::make('target')->label(__('transfer.manager'))->required()->searchable()

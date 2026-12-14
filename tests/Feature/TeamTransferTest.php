@@ -18,6 +18,7 @@ use App\Services\CommissionService;
 use App\Services\DailyIncomeClaimService;
 use App\Services\OtpService;
 use App\Services\TeamTransferService;
+use BezhanSalleh\FilamentShield\Resources\Roles\Pages\EditRole;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -281,6 +282,129 @@ class TeamTransferTest extends TestCase
         $this->actingAs($this->first, 'admin');
         Livewire::test(ListUsers::class)->filterTable('team_transfer', 'pending')
             ->assertCanSeeTableRecords([$other])->assertCanNotSeeTableRecords([$user]);
+    }
+
+    public function test_role_editor_can_delegate_assignment_and_restoration_independently(): void
+    {
+        $user = $this->member($this->source->managedUser, 'inactive');
+        $this->transfer();
+        $role = Role::findOrCreate('Master', 'admin');
+        $master = AdminUser::create(['username' => 'manager', 'password' => 'password', 'status' => 'active']);
+        $master->assignRole($role);
+        $master->givePermissionTo(Permission::findOrCreate('ViewAny:User', 'admin'));
+        $assign = TestAction::make('assignSupport')->table($user);
+        $restore = TestAction::make('restoreTeamMember')->table($user);
+
+        $this->actingAs($master, 'admin');
+        Livewire::test(ListUsers::class)->assertActionHidden($assign)->assertActionHidden($restore);
+        foreach (['ViewAny:Role', 'View:Role', 'Update:Role'] as $permission) {
+            $this->owner->givePermissionTo(Permission::findOrCreate($permission, 'admin'));
+        }
+        $this->actingAs($this->owner, 'admin');
+        Livewire::test(EditRole::class, ['record' => $role->id])
+            ->assertSee('Transfer Entire Support Team')
+            ->assertSee('Assign Support To Unassigned Members')->assertSee('Restore Login For Assigned Members')
+            ->fillForm(['custom_permissions_tab' => ['AssignSupport:TeamTransfer']])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->actingAs($master->fresh(), 'admin');
+        Livewire::test(ListUsers::class)->callAction($assign, ['target' => $this->second->id])->assertHasNoActionErrors();
+        $this->assertSame($master->id, $user->fresh()->teamAssignment->assigned_by);
+        Livewire::test(ListUsers::class)->assertActionHidden($assign)->assertActionHidden($restore);
+        try {
+            $this->service->restore($master, $user);
+            $this->fail('Assignment permission must not grant restoration');
+        } catch (AuthorizationException) {
+            $this->assertNotNull($user->fresh()->team_paused_at);
+        }
+
+        $this->actingAs($this->owner, 'admin');
+        Livewire::test(EditRole::class, ['record' => $role->id])
+            ->fillForm(['custom_permissions_tab' => ['RestoreLogin:TeamTransfer']])
+            ->call('save')->assertHasNoFormErrors();
+        $this->actingAs($master->fresh(), 'admin');
+        Livewire::test(ListUsers::class)->callAction($restore)->assertHasNoActionErrors();
+        $this->assertNull($user->fresh()->team_paused_at);
+        $this->assertSame($master->id, $user->fresh()->teamAssignment->restored_by);
+        $this->expectException(AuthorizationException::class);
+        $this->service->assign($master, $user, $this->first->id);
+    }
+
+    public function test_assignment_and_restoration_do_not_allow_team_transfer_or_override_support_scope(): void
+    {
+        $member = $this->member($this->source->managedUser);
+        $this->product($member);
+        $unassigned = $this->member($member, 'inactive');
+        $this->transfer();
+        $permissions = ['AssignSupport:TeamTransfer', 'RestoreLogin:TeamTransfer'];
+        $this->second->givePermissionTo([...$permissions, 'Execute:TeamTransfer']);
+        $this->assertFalse($this->second->canManageTeamTransfer('Execute:TeamTransfer'));
+        $this->assertFalse($member->fresh()->teamAssignment->canRestore($this->second));
+        $this->assertTrue($member->fresh()->teamAssignment->canRestore($this->first));
+        try {
+            $this->service->assign($this->second, $unassigned, $this->second->id);
+            $this->fail('Support cannot take unassigned members');
+        } catch (AuthorizationException) {
+            $this->assertNull($unassigned->fresh()->teamAssignment->admin_id);
+        }
+
+        $master = AdminUser::create(['username' => 'manager', 'password' => 'password', 'status' => 'active']);
+        $master->givePermissionTo($permissions);
+        $this->assertFalse($unassigned->fresh()->teamAssignment->canRestore($master));
+        $this->expectException(AuthorizationException::class);
+        $this->service->preview($master, $this->first, [$this->second->id]);
+    }
+
+    public function test_transfer_permission_is_rechecked_at_confirmation_and_does_not_grant_assignment_or_restore(): void
+    {
+        $member = $this->member($this->source->managedUser);
+        $this->product($member);
+        $waiting = $this->member($member, 'inactive');
+        $master = AdminUser::create(['username' => 'manager', 'password' => 'password', 'status' => 'active']);
+        $role = Role::findOrCreate('Master', 'admin');
+        $master->assignRole($role);
+        $master->givePermissionTo(Permission::findOrCreate('ViewAny:AdminUser', 'admin'));
+        $transfer = TestAction::make('transferTeam')->table($this->source);
+        $this->actingAs($master, 'admin');
+        Livewire::test(ListAdminUsers::class)->assertActionHidden($transfer);
+        $role->givePermissionTo('Execute:TeamTransfer');
+        $ids = [$this->first->id];
+        $preview = $this->service->preview($master, $this->source, $ids);
+        $role->revokePermissionTo('Execute:TeamTransfer');
+        try {
+            $this->service->execute($master, $this->source, $ids, $preview['signature']);
+            $this->fail('Revoked transfer permission accepted');
+        } catch (AuthorizationException) {
+            $this->assertDatabaseCount('team_transfers', 0);
+            $this->assertNull($member->fresh()->team_paused_at);
+        }
+        $role->givePermissionTo('Execute:TeamTransfer');
+        $this->actingAs($master->fresh(), 'admin');
+        Livewire::test(ListAdminUsers::class)->mountAction($transfer)
+            ->set('mountedActions.0.data.targets', [(string) $this->first->id])
+            ->set('mountedActions.0.data.confirmed', true)
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertDatabaseHas('team_transfers', ['created_by' => $master->id]);
+        $this->assertFalse($member->fresh()->teamAssignment->canRestore($master));
+        $this->expectException(AuthorizationException::class);
+        $this->service->assign($master, $waiting, $this->first->id);
+    }
+
+    public function test_inactive_manager_cannot_use_delegated_permissions(): void
+    {
+        $member = $this->member($this->source->managedUser);
+        $this->product($member);
+        $this->transfer();
+        $manager = AdminUser::create(['username' => 'inactive-manager', 'password' => 'password', 'status' => 'active']);
+        $permissions = ['Execute:TeamTransfer', 'AssignSupport:TeamTransfer', 'RestoreLogin:TeamTransfer'];
+        $manager->givePermissionTo($permissions);
+        AdminUser::whereKey($manager->id)->update(['status' => 'inactive']);
+
+        foreach ($permissions as $permission) {
+            $this->assertFalse($manager->fresh()->canManageTeamTransfer($permission));
+        }
+        $this->expectException(AuthorizationException::class);
+        $this->service->restore($manager, $member);
     }
 
     public function test_previous_commission_is_unchanged_when_claim_is_reprocessed_after_transfer(): void

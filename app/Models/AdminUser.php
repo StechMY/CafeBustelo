@@ -68,6 +68,12 @@ class AdminUser extends Authenticatable implements FilamentUser, HasName
         return $this->hasRole('Support') || $this->hasRole('support');
     }
 
+    public function canManageTeamTransfer(string $permission): bool
+    {
+        return $this->status === 'active'
+            && ($this->isSuperAdmin() || (! $this->isSupport() && $this->can($permission)));
+    }
+
     public function managedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'managed_user_id');

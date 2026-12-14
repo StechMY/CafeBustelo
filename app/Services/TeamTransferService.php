@@ -56,13 +56,6 @@ class TeamTransferService
             && preg_match('/^[1-9][0-9]{6,14}$/D', (string) $admin->whatsapp);
     }
 
-    private function requireOwner(AdminUser $actor): void
-    {
-        if ($actor->status !== 'active' || ! $actor->isSuperAdmin()) {
-            throw new AuthorizationException;
-        }
-    }
-
     public function preview(AdminUser $actor, AdminUser $source, array $targets): array
     {
         $plan = $this->plan($actor, $source, $targets, false);
@@ -78,7 +71,9 @@ class TeamTransferService
             ->when($lock, fn ($q) => $q->lockForUpdate())
             ->with(['roles', 'managedUser' => fn ($q) => $q->when($lock, fn ($q) => $q->lockForUpdate())])
             ->get()->keyBy('id');
-        $this->requireOwner($admins->pull($actor->id) ?? throw new AuthorizationException);
+        if (! $admins->pull($actor->id)?->canManageTeamTransfer('Execute:TeamTransfer')) {
+            throw new AuthorizationException;
+        }
         $source = $admins->pull($source->id);
         if (! $source?->hasDownlineRestriction() || $source->isSuperAdmin() || ! $source->managedUser
             || AdminUser::where('managed_user_id', $source->managed_user_id)->whereKeyNot($source->id)->exists()
@@ -168,7 +163,9 @@ class TeamTransferService
     public function assign(AdminUser $actor, User $member, int $target): void
     {
         DB::transaction(function () use ($actor, $member, $target) {
-            $this->requireOwner($actor->fresh() ?? throw new AuthorizationException);
+            if (! $actor->fresh()?->canManageTeamTransfer('AssignSupport:TeamTransfer')) {
+                throw new AuthorizationException;
+            }
             $admin = AdminUser::lockForUpdate()->findOrFail($target);
             $member = User::lockForUpdate()->findOrFail($member->id);
             $row = $member->teamAssignment()->lockForUpdate()->firstOrFail();
