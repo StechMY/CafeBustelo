@@ -6,10 +6,19 @@ use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
+    public const LOGIN_NOTICE_LANGUAGES = [
+        'zh_CN' => '中文', 'en' => 'English', 'vi' => 'Tiếng Việt', 'id' => 'Bahasa Indonesia',
+    ];
+
     protected $fillable = [
         'key',
         'value',
     ];
+
+    public static function loginNotice(): array
+    {
+        return json_decode(static::getValue('login_notice', '{}'), true) ?: [];
+    }
 
     public static function getValue(string $key, mixed $default = null): mixed
     {

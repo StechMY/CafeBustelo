@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Actions\LoginNoticeSettingsAction;
 use App\Filament\Actions\TreasureChestSettingsAction;
 use App\Filament\Resources\GoldenEggPrizes\GoldenEggPrizeResource;
 use App\Filament\Resources\PageImages\PageImageResource;
@@ -103,6 +104,7 @@ class Dashboard extends BaseDashboard
     protected function getHeaderActions(): array
     {
         $systemActions = [
+            LoginNoticeSettingsAction::make('loginNoticeSettings'),
             Action::make('pageImages')
                 ->label(__('page_images.images'))
                 ->icon('heroicon-o-photo')

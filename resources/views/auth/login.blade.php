@@ -3,8 +3,13 @@
 @section('title', __('auth.login'))
 
 @section('content')
+    @php($notice = \App\Models\Setting::loginNotice())
+    @if ($notice['enabled'] ?? false)
+        @include('auth.login-notice')
+    @endif
+
     <section
-             class="mx-auto grid min-h-[calc(100vh-80px)] max-w-6xl items-center gap-7 px-4 py-6 sm:px-6 sm:py-10 lg:min-h-[calc(100vh-96px)] lg:grid-cols-2 lg:gap-10">
+             class="login-panel mx-auto grid min-h-[calc(100vh-80px)] max-w-6xl items-center gap-7 px-4 py-6 sm:px-6 sm:py-10 lg:min-h-[calc(100vh-96px)] lg:grid-cols-2 lg:gap-10">
         <div>
             <div
                  class="mb-4 inline-flex rounded-full bg-white/60 px-4 py-2 text-xs font-black uppercase tracking-wide shadow sm:mb-6 sm:text-sm">
@@ -40,7 +45,7 @@
         <div class="mx-auto w-full max-w-md">
             <div
                  class="rounded-[1.5rem] border-4 border-[#003b7a] bg-white p-5 shadow-[6px_6px_0_#003b7a] sm:rounded-[2rem] sm:p-7 sm:shadow-[12px_12px_0_#003b7a]">
-                <div class="mb-8 text-center">
+                <div class="login-heading mb-8 text-center">
                     <img
                          src="{{ asset('logo.jpg') }}"
                          alt="{{ __('app.brand_name') }}"
