@@ -7,6 +7,7 @@ use App\Models\SvipPurchase;
 use App\Models\TeamAssignment;
 use App\Models\User;
 use App\Models\UserProduct;
+use App\Support\WhatsAppContacts;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -53,7 +54,7 @@ class TeamTransferService
         return $admin->status === 'active' && $admin->isSupport() && ! $admin->isSuperAdmin()
             && $admin->managedUser && $admin->managedUser->status !== 'suspended'
             && ! $admin->managedUser->team_paused_at && ! $admin->hasTransferredTeam()
-            && preg_match('/^[1-9][0-9]{6,14}$/D', (string) $admin->whatsapp);
+            && ! empty(WhatsAppContacts::parse($admin->whatsapp));
     }
 
     public function preview(AdminUser $actor, AdminUser $source, array $targets): array

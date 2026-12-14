@@ -3,9 +3,10 @@
 return [
     'transfer' => 'Transfer team',
     'targets' => 'Receiving support accounts',
-    'target_help' => 'Only enabled Support accounts with a linked member and a WhatsApp number are available.',
-    'whatsapp' => 'WhatsApp number',
-    'number_help' => 'Include country code, digits only. Example 60123456789.',
+    'target_help' => 'Only enabled Support accounts with a linked member and a WhatsApp link or number are available.',
+    'whatsapp' => 'WhatsApp links or numbers',
+    'number_help' => 'Enter one link or number per line. Include the country code using digits only. Each handover notice shows one contact at random.',
+    'invalid_whatsapp' => 'Check each line. Use 7–15 digits including the country code, a wa.me link or a WhatsApp send link with a phone parameter.',
     'help' => 'Enabled members with active products are divided evenly. Other members wait for manual assignment. Suspended and virtual accounts are excluded. The source admin, linked account and invitation link will be disabled.',
     'summary' => 'Login paused for :total members, including :manual awaiting manual assignment · :excluded excluded',
     'confirm' => 'I reviewed the distribution. Pause login and product timers until individual restoration. Keep referral links between members and redirect only the former manager’s eligible future commission.',

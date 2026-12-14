@@ -19,6 +19,7 @@ use App\Services\CommissionService;
 use App\Services\DailyIncomeClaimService;
 use App\Services\OtpService;
 use App\Services\TeamTransferService;
+use App\Support\WhatsAppContacts;
 use BezhanSalleh\FilamentShield\Resources\Roles\Pages\EditRole;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -323,6 +324,53 @@ class TeamTransferTest extends TestCase
             ->assertFormFieldHidden('whatsapp')->assertSet('data.whatsapp', null)
             ->set('data.whatsapp', '84912345678')->call('save')->assertHasNoFormErrors();
         $this->assertSame($this->first->whatsapp, $this->first->fresh()->whatsapp);
+    }
+
+    public function test_support_contacts_accept_multiple_lines_and_reject_invalid_links_without_overwriting(): void
+    {
+        $this->owner->givePermissionTo(Permission::findOrCreate('ViewAny:AdminUser', 'admin'));
+        $this->owner->givePermissionTo(Permission::findOrCreate('Update:AdminUser', 'admin'));
+        $this->actingAs($this->owner, 'admin');
+        $old = $this->first->whatsapp;
+        $contacts = $old."\nhttps://wa.me/84912345678\nhttps://api.whatsapp.com/send?phone=60123456789";
+        Livewire::test(EditAdminUser::class, ['record' => $this->first->id])
+            ->assertOk()->assertFormSet(['whatsapp' => $old])
+            ->fillForm(['whatsapp' => $contacts])->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditAdminUser::class, ['record' => $this->first->id])
+            ->assertFormSet(['whatsapp' => $contacts])
+            ->fillForm(['whatsapp' => $old."\nhttps://wa.me.example.org/84912345678"])
+            ->call('save')->assertHasFormErrors(['whatsapp']);
+        $this->assertSame($contacts, $this->first->fresh()->whatsapp);
+        $this->assertArrayHasKey($this->first->id, $this->service->recipients($this->source));
+    }
+
+    public function test_each_login_notice_returns_one_matching_whatsapp_contact_for_the_assigned_admin(): void
+    {
+        $this->first->update(['whatsapp' => "https://wa.me/84912345678\r\n\n60123456789\nhttps://wa.me/60123456789"]);
+        $this->assertSame(['84912345678', '60123456789'], array_column(WhatsAppContacts::parse($this->first->whatsapp), 'number'));
+        $user = $this->member($this->source->managedUser);
+        $this->product($user);
+        $this->transfer();
+        $credentials = ['username' => $user->username, 'password' => 'password'];
+        $notice = $this->postJson('/api/v1/login', $credentials)->assertForbidden()->json('errors');
+        $this->assertContains($notice['whatsapp'], ['84912345678', '60123456789']);
+        $this->assertSame('https://wa.me/'.$notice['whatsapp'].'?text=UID%20'.$user->id, $notice['contact_url']);
+
+        $this->first->update(['whatsapp' => 'https://api.whatsapp.com/send?phone=84912345678&text=Hello%20there']);
+        $this->post('/login', $credentials)
+            ->assertSessionHas('team_notice.whatsapp', '84912345678')
+            ->assertSessionHas('team_notice.contact_url', 'https://wa.me/84912345678?text=Hello%20there%0AUID%20'.$user->id);
+
+        $this->first->update(['whatsapp' => 'https://wa.me/message/ABC123']);
+        $this->postJson('/api/v1/login', $credentials)->assertForbidden()
+            ->assertJsonPath('errors.whatsapp', null)
+            ->assertJsonPath('errors.contact_url', 'https://wa.me/message/ABC123');
+
+        Contact::create(['name' => 'Customer service', 'type' => Contact::TYPE_LINK, 'status' => Contact::STATUS_ACTIVE,
+            'link' => 'https://example.test/support', 'sort_order' => 1]);
+        $this->first->update(['whatsapp' => null]);
+        $this->assertArrayNotHasKey($this->first->id, $this->service->recipients($this->source));
+        $this->assertSame('https://example.test/support', TeamAssignment::loginNotice($user->fresh())['contact_url']);
     }
 
     public function test_role_editor_can_delegate_assignment_and_restoration_independently(): void

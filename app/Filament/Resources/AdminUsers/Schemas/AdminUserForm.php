@@ -4,7 +4,10 @@ namespace App\Filament\Resources\AdminUsers\Schemas;
 
 use App\Models\AdminUser;
 use App\Models\User;
+use App\Support\WhatsAppContacts;
+use Closure;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
@@ -34,12 +37,6 @@ class AdminUserForm
                                     ->maxLength(255)
                                     ->unique(AdminUser::class, 'username', ignoreRecord: true),
 
-                                TextInput::make('whatsapp')
-                                    ->label(__('transfer.whatsapp'))
-                                    ->helperText(__('transfer.number_help'))
-                                    ->visible(fn (?AdminUser $record) => auth('admin')->user()?->canEditSupportWhatsApp($record))
-                                    ->tel()->maxLength(15)->regex('/^[1-9][0-9]{6,14}$/D'),
-
                                 Select::make('status')
                                     ->disabled(fn (?AdminUser $record) => $record?->hasTransferredTeam() ?? false)
                                     ->label(__('filament.status'))
@@ -50,6 +47,18 @@ class AdminUserForm
                                         'inactive' => __('filament.inactive'),
                                     ])
                                     ->native(false),
+
+                                Textarea::make('whatsapp')
+                                    ->label(__('transfer.whatsapp'))
+                                    ->helperText(__('transfer.number_help'))
+                                    ->placeholder("https://wa.me/60123456789\n84912345678")
+                                    ->visible(fn (?AdminUser $record) => auth('admin')->user()?->canEditSupportWhatsApp($record))
+                                    ->rows(3)->columnSpanFull()->maxLength(4096)
+                                    ->rules([fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                                        if (! is_string($value) || WhatsAppContacts::parse($value) === null) {
+                                            $fail(__('transfer.invalid_whatsapp'));
+                                        }
+                                    }]),
 
                                 Select::make('roles')
                                     ->label(__('filament.role'))

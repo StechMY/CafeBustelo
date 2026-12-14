@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Support\WhatsAppContacts;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Arr;
 
 class TeamAssignment extends Model
 {
@@ -35,8 +37,14 @@ class TeamAssignment extends Model
     public static function loginNotice(User $user): array
     {
         $admin = $user->teamAssignment?->admin;
-        $number = $admin?->status === 'active' ? $admin->whatsapp : null;
-        $url = $number ? 'https://wa.me/'.$number.'?text='.rawurlencode('UID '.$user->id) : null;
+        $contacts = $admin?->status === 'active' ? WhatsAppContacts::parse($admin->whatsapp) : null;
+        $contact = $contacts ? Arr::random($contacts) : null;
+        $number = $contact['number'] ?? null;
+        $url = $contact['url'] ?? null;
+        if ($number) {
+            $text = trim($contact['text']);
+            $url .= '?text='.rawurlencode(($text === '' ? '' : $text."\n").'UID '.$user->id);
+        }
         if (! $url) {
             $url = Contact::where('status', Contact::STATUS_ACTIVE)->where('link', 'like', 'https://%')
                 ->orderBy('sort_order')->orderBy('id')->value('link');
