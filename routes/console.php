@@ -20,6 +20,11 @@ Schedule::command('svip:auto-claim-daily-income')
     ->withoutOverlapping()
     ->runInBackground();
 
+Schedule::command('bank-accounts:auto-approve')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(5)
+    ->runInBackground();
+
 Schedule::command('qc168:sync-pending-recharges')
     ->everyFiveMinutes()
     ->withoutOverlapping()

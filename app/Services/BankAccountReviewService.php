@@ -101,7 +101,8 @@ class BankAccountReviewService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (! $lockedRequest->isPending()) {
+            // A rejection and resubmission can reuse the same ID while a batch is running.
+            if (! $lockedRequest->isPending() || ! $lockedRequest->submitted_at->equalTo($reviewRequest->submitted_at)) {
                 throw new RuntimeException(__('bank_account.only_pending_can_be_reviewed'));
             }
 

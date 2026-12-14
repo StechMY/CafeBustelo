@@ -11,6 +11,7 @@ use App\Services\OtpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Spatie\Permission\Models\Role;
@@ -20,7 +21,7 @@ class BankAccountReviewWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_bank_details_are_pending_until_admin_approval(): void
+    public function test_bank_details_are_pending_immediately_after_submission(): void
     {
         Storage::fake('local');
         $user = $this->createUser('review-one');
@@ -46,6 +47,83 @@ class BankAccountReviewWorkflowTest extends TestCase
         $this->assertTrue($review->isPending());
         $this->assertCount(2, $review->id_photo_paths);
         Storage::disk('local')->assertExists($review->id_photo_paths);
+    }
+
+    public function test_scheduled_approval_binds_only_due_requests_once_and_can_be_switched_off(): void
+    {
+        Storage::fake('local');
+        $event = collect(Schedule::events())->first(fn ($event) => str_contains($event->command ?? '', 'bank-accounts:auto-approve'));
+        $this->assertSame('*/5 * * * *', $event?->expression);
+
+        $this->travelTo(now()->startOfHour());
+        $due = $this->submitReview('due', '1111111111');
+        $this->travel(1)->second();
+        $recent = $this->submitReview('recent', '2222222222');
+        $this->travel(299)->seconds();
+
+        config(['withdrawal.auto_approve_bank_accounts' => false]);
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertDatabaseCount('user_bank_accounts', 0);
+
+        config(['withdrawal.auto_approve_bank_accounts' => true]);
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertTrue($due->refresh()->isApproved());
+        $this->assertNull($due->reviewed_by);
+        $this->assertSame('Automatically approved by the system.', $due->admin_remark);
+        $this->assertTrue($due->reviewed_at->equalTo(now()));
+        $this->assertDatabaseHas('user_bank_accounts', [
+            'user_id' => $due->user_id,
+            'bank_account_no' => $due->bank_account_no,
+            'status' => 'active',
+            'is_locked' => true,
+        ]);
+        $this->assertTrue($recent->refresh()->isPending());
+        $this->assertDatabaseCount('user_bank_accounts', 1);
+
+        $this->travel(5)->minutes();
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertTrue($recent->refresh()->isApproved());
+        $this->assertTrue($due->fresh()->reviewed_at->equalTo($due->reviewed_at));
+        $this->assertDatabaseCount('user_bank_accounts', 2);
+    }
+
+    public function test_manual_decisions_are_preserved_and_resubmission_restarts_the_wait(): void
+    {
+        Storage::fake('local');
+        config(['withdrawal.auto_approve_bank_accounts' => true]);
+        $service = app(BankAccountReviewService::class);
+        $old = $this->submitReview('resubmit', '3333333333');
+        $manual = $this->submitReview('manual', '4444444444');
+        $service->reject($old, null, 'Rejected manually');
+        $service->approve($manual, null, 'Approved manually');
+        $this->travel(30)->minutes();
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertTrue($old->fresh()->isRejected());
+        $this->assertSame('Approved manually', $manual->fresh()->admin_remark);
+
+        $resubmitted = $service->submit($old->user, $this->bankData('5555555555'));
+        $this->assertThrows(fn () => $service->approve($old, null), \RuntimeException::class);
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertTrue($resubmitted->refresh()->isPending());
+        $this->travel(5)->minutes();
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertDatabaseHas('user_bank_accounts', ['user_id' => $old->user_id, 'bank_account_no' => '5555555555']);
+    }
+
+    public function test_an_existing_bank_number_does_not_block_other_overdue_requests(): void
+    {
+        Storage::fake('local');
+        config(['withdrawal.auto_approve_bank_accounts' => true]);
+        $service = app(BankAccountReviewService::class);
+        $bound = $this->submitReview('bound', '6666666666');
+        $conflict = $this->submitReview('conflict', '6666666666');
+        $overdue = $this->submitReview('overdue', '7777777777');
+        $service->approve($bound, null);
+        $this->travel(1)->day();
+        $this->artisan('bank-accounts:auto-approve')->assertSuccessful();
+        $this->assertTrue($conflict->refresh()->isPending());
+        $this->assertDatabaseMissing('user_bank_accounts', ['user_id' => $conflict->user_id]);
+        $this->assertTrue($overdue->refresh()->isApproved());
     }
 
     public function test_approval_binds_the_account_and_allows_duplicate_account_holder_names(): void
@@ -159,6 +237,15 @@ class BankAccountReviewWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee(__('filament.approve'))
             ->assertSee(__('filament.reject'));
+    }
+
+    private function submitReview(string $username, string $accountNo): BankAccountReviewRequest
+    {
+        return app(BankAccountReviewService::class)->submit(
+            $this->createUser($username),
+            $this->bankData($accountNo),
+            [UploadedFile::fake()->image('front.jpg')],
+        );
     }
 
     private function mockOtpVerification(): void
