@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\AdminUsers\Pages\EditAdminUser;
 use App\Filament\Resources\AdminUsers\Pages\ListAdminUsers;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Http\Middleware\HumanOnly;
@@ -282,6 +283,46 @@ class TeamTransferTest extends TestCase
         $this->actingAs($this->first, 'admin');
         Livewire::test(ListUsers::class)->filterTable('team_transfer', 'pending')
             ->assertCanSeeTableRecords([$other])->assertCanNotSeeTableRecords([$user]);
+    }
+
+    public function test_master_can_set_recipient_whatsapp_and_then_select_the_recipient(): void
+    {
+        $role = Role::findOrCreate('Master', 'admin');
+        foreach (['ViewAny:AdminUser', 'Update:AdminUser', 'Execute:TeamTransfer'] as $name) {
+            $role->givePermissionTo(Permission::findOrCreate($name, 'admin'));
+        }
+        $master = AdminUser::create(['username' => 'manager', 'password' => 'password', 'status' => 'active']);
+        $master->assignRole($role);
+        $this->actingAs($master, 'admin');
+        $this->first->update(['username' => '1002', 'whatsapp' => null]);
+        $this->assertArrayNotHasKey($this->first->id, $this->service->recipients($this->source));
+
+        Livewire::test(EditAdminUser::class, ['record' => $this->first->id])
+            ->assertFormFieldVisible('whatsapp')->assertFormFieldHidden('name')
+            ->assertFormFieldDisabled('managed_user_id')
+            ->fillForm(['whatsapp' => '+84912345678'])->call('save')->assertHasFormErrors(['whatsapp'])
+            ->fillForm(['whatsapp' => '84912345678'])->call('save')->assertHasNoFormErrors();
+        $saved = $this->first->fresh();
+        $this->assertSame('84912345678', $saved->whatsapp);
+        $this->assertSame($this->first->password, $saved->password);
+        $this->assertSame($this->first->managed_user_id, $saved->managed_user_id);
+        $this->assertTrue($saved->isSupport());
+        $this->assertArrayHasKey($saved->id, $this->service->recipients($this->source));
+        Livewire::test(EditAdminUser::class, ['record' => $this->first->id])->assertFormSet(['whatsapp' => '84912345678']);
+        Livewire::test(EditAdminUser::class, ['record' => $master->id])->assertFormFieldHidden('whatsapp');
+    }
+
+    public function test_admin_without_team_transfer_cannot_view_or_change_support_whatsapp(): void
+    {
+        $admin = AdminUser::create(['username' => 'editor', 'password' => 'password', 'status' => 'active']);
+        $admin->givePermissionTo(Permission::findOrCreate('ViewAny:AdminUser', 'admin'));
+        $admin->givePermissionTo(Permission::findOrCreate('Update:AdminUser', 'admin'));
+        $admin->givePermissionTo(['AssignSupport:TeamTransfer', 'RestoreLogin:TeamTransfer']);
+        $this->actingAs($admin, 'admin');
+        Livewire::test(EditAdminUser::class, ['record' => $this->first->id])
+            ->assertFormFieldHidden('whatsapp')->assertSet('data.whatsapp', null)
+            ->set('data.whatsapp', '84912345678')->call('save')->assertHasNoFormErrors();
+        $this->assertSame($this->first->whatsapp, $this->first->fresh()->whatsapp);
     }
 
     public function test_role_editor_can_delegate_assignment_and_restoration_independently(): void

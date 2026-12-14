@@ -11,6 +11,15 @@ class EditAdminUser extends EditRecord
 {
     protected static string $resource = AdminUserResource::class;
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        if (! auth('admin')->user()?->canEditSupportWhatsApp($this->getRecord())) {
+            unset($data['whatsapp']);
+        }
+
+        return $data;
+    }
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
         /**
@@ -18,6 +27,10 @@ class EditAdminUser extends EditRecord
          */
         if (! auth('admin')->user()?->hasRole('super_admin')) {
             unset($data['roles']);
+        }
+
+        if (! auth('admin')->user()?->canEditSupportWhatsApp($this->getRecord())) {
+            unset($data['whatsapp']);
         }
 
         return $data;

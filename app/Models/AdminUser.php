@@ -74,6 +74,13 @@ class AdminUser extends Authenticatable implements FilamentUser, HasName
             && ($this->isSuperAdmin() || (! $this->isSupport() && $this->can($permission)));
     }
 
+    public function canEditSupportWhatsApp(?self $target): bool
+    {
+        return $this->canManageTeamTransfer('Execute:TeamTransfer')
+            && ($this->isSuperAdmin() || ($target?->isSupport() && ! $target->isSuperAdmin()
+                && $this->can('Update:AdminUser')));
+    }
+
     public function managedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'managed_user_id');

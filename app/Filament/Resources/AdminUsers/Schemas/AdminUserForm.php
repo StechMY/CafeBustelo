@@ -23,6 +23,7 @@ class AdminUserForm
                         Grid::make(2)
                             ->schema([
                                 TextInput::make('name')
+                                    ->visibleOn('create')
                                     ->label(__('filament.name'))
                                     ->required()
                                     ->maxLength(255),
@@ -36,7 +37,7 @@ class AdminUserForm
                                 TextInput::make('whatsapp')
                                     ->label(__('transfer.whatsapp'))
                                     ->helperText(__('transfer.number_help'))
-                                    ->visible(fn () => auth('admin')->user()?->isSuperAdmin())
+                                    ->visible(fn (?AdminUser $record) => auth('admin')->user()?->canEditSupportWhatsApp($record))
                                     ->tel()->maxLength(15)->regex('/^[1-9][0-9]{6,14}$/D'),
 
                                 Select::make('status')
