@@ -513,6 +513,62 @@ class TreasureChestActivityTest extends TestCase
             ->assertCanSeeTableRecords([$old])->assertCanNotSeeTableRecords([$new]);
     }
 
+    public function test_backdated_round_grants_only_unrewarded_orders_since_the_selected_start(): void
+    {
+        $this->keyAdmin();
+        $referrer = $this->user(['is_virtual' => true]);
+        $buyer = $this->user(['referrer_id' => $referrer->id]);
+        $this->fund($buyer);
+        $product = $this->product();
+        $purchases = app(ProductPurchaseService::class);
+        $this->open();
+        $paid = $purchases->purchase($buyer, $product);
+        $paid->update(['purchased_at' => '2026-11-01 01:00:00']);
+        Setting::setValue(TreasureChestService::SETTING_ENABLED, false);
+
+        $purchases->purchase($buyer, $product)->update(['purchased_at' => '2026-10-31 23:59:59']);
+        $first = $purchases->purchase($buyer, $product);
+        $first->update(['purchased_at' => '2026-11-01 00:00:00', 'status' => 'expired']);
+        $purchases->purchase($buyer, $product)->update(['purchased_at' => '2026-11-01 12:00:00']);
+        $purchases->purchase($buyer, $product)->update(['purchased_at' => '2026-11-01 12:00:01']);
+        $purchases->purchase($buyer, $this->product('OTHER'))->update(['purchased_at' => '2026-11-01 02:00:00']);
+        $weekend = $this->product('SPECIAL', 2300000, Product::TYPE_WEEKEND_SPECIAL);
+        $purchases->purchase($buyer, $weekend)->update(['purchased_at' => '2026-11-01 04:00:00']);
+        $settings = app(TreasureChestSettings::class);
+        $rules = $settings->formData();
+        $rules['products'][0]['keys'] = 4;
+        $settings->save($rules);
+
+        $start = ['starts_at' => '2026-11-01 00:00:00'];
+        Livewire::test(TreasureChestConfiguration::class)->callAction('startNewRound', $start)
+            ->assertHasNoActionErrors()->assertSet('roundNumber', 2);
+        $service = app(TreasureChestService::class);
+        $this->assertSame($start['starts_at'], Setting::getValue(TreasureChestService::SETTING_START));
+        $this->assertSame(11, $service->totalKeys($referrer));
+        $this->assertSame(3, $service->keyHistory($referrer)->total());
+        $this->assertDatabaseHas('treasure_key_entries', ['round_number' => 1, 'user_product_id' => $paid->id, 'keys' => 1]);
+        $this->assertDatabaseHas('treasure_key_entries', [
+            'round_number' => 2, 'user_product_id' => $first->id, 'keys' => 4,
+            'user_id' => $referrer->id, 'invited_user_id' => $buyer->id,
+        ]);
+        $service->givePurchaseKeys($buyer, $first);
+        $this->assertSame(11, $service->totalKeys($referrer));
+
+        Livewire::test(TreasureChestConfiguration::class)->callAction('startNewRound', $start)
+            ->assertHasNoActionErrors()->assertSet('roundNumber', 3);
+        $this->assertSame(0, $service->totalKeys($referrer));
+        $this->assertDatabaseCount('treasure_key_entries', 4);
+    }
+
+    public function test_backdated_round_cannot_end_in_the_past(): void
+    {
+        $this->keyAdmin();
+        Livewire::test(TreasureChestConfiguration::class)->callAction('startNewRound', [
+            'starts_at' => '2026-11-01 00:00:00', 'ends_at' => '2026-11-01 11:59:59',
+        ])->assertHasActionErrors(['ends_at']);
+        $this->assertSame(1, TreasureChestService::currentRound());
+    }
+
     public function test_new_round_validates_schedule_and_rejects_stale_confirmations_and_manual_keys(): void
     {
         $this->keyAdmin();

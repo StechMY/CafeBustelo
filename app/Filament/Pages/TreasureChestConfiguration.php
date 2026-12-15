@@ -77,22 +77,24 @@ class TreasureChestConfiguration extends Page
                 ->schema([
                     DateTimePicker::make('starts_at')->label(__('treasure_chest.starts_at'))
                         ->helperText(__('treasure_chest.round_schedule', ['timezone' => config('app.timezone')]))
-                        ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false)
-                        ->nullable()->after(fn (): string => now(config('app.timezone'))->toDateTimeString()),
+                        ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false)->nullable(),
                     DateTimePicker::make('ends_at')->label(__('treasure_chest.ends_at'))
                         ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false)
-                        ->nullable()->after(fn (Get $get): string => $get('starts_at') ?: now(config('app.timezone'))->toDateTimeString()),
+                        ->nullable()->after(fn (): string => now(config('app.timezone'))->toDateTimeString())
+                        ->after(fn (Get $get): string => $get('starts_at') ?: ''),
                 ])
                 ->action(function (array $data, TreasureChestService $service): void {
                     abort_unless(static::canAccess(), 403);
-                    if (! $service->startNewRound($this->roundNumber, $data['starts_at'] ?? null, $data['ends_at'] ?? null)) {
+                    $backfill = $service->startNewRound($this->roundNumber, $data['starts_at'] ?? null, $data['ends_at'] ?? null);
+                    if ($backfill === null) {
                         Notification::make()->title(__('treasure_chest.round_changed'))->warning()->send();
 
                         return;
                     }
 
                     $this->roundNumber++;
-                    Notification::make()->title(__('treasure_chest.round_created', ['number' => $this->roundNumber]))->success()->send();
+                    Notification::make()->title(__('treasure_chest.round_created', ['number' => $this->roundNumber]))
+                        ->body(__('treasure_chest.round_backfill', $backfill))->success()->send();
                 }),
         ];
     }

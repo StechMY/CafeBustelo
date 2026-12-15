@@ -34,22 +34,59 @@ class TreasureChestService
             ->when($lock, fn ($query) => $query->sharedLock())->firstOrFail()->value;
     }
 
-    public function startNewRound(int $expectedRound, ?string $start, ?string $end): bool
+    /** @return array{orders: int, keys: int}|null Null means another admin already changed the round. */
+    public function startNewRound(int $expectedRound, ?string $start, ?string $end): ?array
     {
-        return DB::transaction(function () use ($expectedRound, $start, $end): bool {
+        return DB::transaction(function () use ($expectedRound, $start, $end): ?array {
             // Only one confirmation from a given round can advance it.
             $updated = Setting::query()->where('key', self::SETTING_ROUND)->where('value', (string) $expectedRound)
                 ->update(['value' => (string) ($expectedRound + 1)]);
             if (! $updated) {
-                return false;
+                return null;
             }
 
-            Setting::setValue(self::SETTING_START, $start ?: now(config('app.timezone'))->toDateTimeString());
+            $now = now(config('app.timezone'))->toDateTimeString();
+            Setting::setValue(self::SETTING_START, $start ?: $now);
             Setting::setValue(self::SETTING_END, $end ?? '');
             Setting::setValue(self::SETTING_ENABLED, true);
 
-            return true;
+            return $start && $start <= $now
+                ? $this->backfillPurchaseKeys($expectedRound + 1, $start, $now)
+                : ['orders' => 0, 'keys' => 0];
         }, 3);
+    }
+
+    private function backfillPurchaseKeys(int $round, string $start, string $now): array
+    {
+        $rules = app(TreasureChestSettings::class)->rules()['products'];
+        $totals = ['orders' => 0, 'keys' => 0];
+        // The round update holds the same lock that live purchase grants read before writing.
+        UserProduct::query()
+            ->select(['user_products.id', 'user_products.user_id', 'user_products.meta', 'user_products.product_type_snapshot', 'buyers.referrer_id'])
+            ->join('users as buyers', 'buyers.id', '=', 'user_products.user_id')
+            ->whereColumn('buyers.referrer_id', '<>', 'buyers.id')
+            ->whereBetween('user_products.purchased_at', [$start, $now])
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('treasure_key_entries')
+                ->whereColumn('treasure_key_entries.user_product_id', 'user_products.id'))
+            ->chunkById(500, function ($purchases) use ($rules, $round, $now, &$totals): void {
+                $entries = [];
+                foreach ($purchases as $purchase) {
+                    $keys = $this->purchaseKeys($purchase, $rules);
+                    if ($keys === 0) {
+                        continue;
+                    }
+                    $entries[] = [
+                        'round_number' => $round, 'user_product_id' => $purchase->id,
+                        'user_id' => $purchase->referrer_id, 'invited_user_id' => $purchase->user_id,
+                        'keys' => $keys, 'created_at' => $now, 'updated_at' => $now,
+                    ];
+                    $totals['orders']++;
+                    $totals['keys'] += $keys;
+                }
+                TreasureKeyEntry::query()->insert($entries);
+            }, 'user_products.id', 'id');
+
+        return $totals;
     }
 
     private function schedule(bool $lock = false): array
@@ -82,31 +119,34 @@ class TreasureChestService
         return 'active';
     }
 
-    public function givePurchaseKeys(User $buyer, UserProduct $purchase): void
+    private function purchaseKeys(UserProduct $purchase, array $products): int
     {
-        if (! $buyer->referrer_id) {
-            return;
-        }
         $code = strtoupper(str_replace('-', '', $purchase->meta['product_code_snapshot'] ?? ''));
-        $keys = 0;
-        $products = app(TreasureChestSettings::class)->rules()['products'];
         // An explicitly configured product takes precedence over a weekend price fallback.
         foreach ($products as $product) {
             if ($code === strtoupper(str_replace('-', '', $product['code']))) {
-                $keys = $product['keys'];
-                break;
+                return $product['keys'];
             }
         }
-        foreach ($keys === 0 ? $products : [] as $product) {
+        foreach ($products as $product) {
             // Weekend products may have custom production codes; match their original price too.
             $weekendMatch = $purchase->product_type_snapshot === Product::TYPE_WEEKEND_SPECIAL
                 && $product['match_weekend_price']
                 && (float) ($purchase->meta['original_price'] ?? 0) === (float) $product['price'];
             if ($weekendMatch) {
-                $keys = $product['keys'];
-                break;
+                return $product['keys'];
             }
         }
+
+        return 0;
+    }
+
+    public function givePurchaseKeys(User $buyer, UserProduct $purchase): void
+    {
+        if (! $buyer->referrer_id) {
+            return;
+        }
+        $keys = $this->purchaseKeys($purchase, app(TreasureChestSettings::class)->rules()['products']);
         if ($keys === 0) {
             return;
         }
