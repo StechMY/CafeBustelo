@@ -387,22 +387,38 @@ class TreasureChestActivityTest extends TestCase
         $this->assertDatabaseCount('treasure_key_entries', 0);
     }
 
-    public function test_manual_keys_reject_regular_users_and_missing_permissions(): void
+    public function test_admin_can_add_keys_to_a_regular_member_in_the_current_round(): void
+    {
+        $admin = $this->keyAdmin();
+        $real = $this->user();
+        $service = app(TreasureChestService::class);
+        $service->startNewRound(1, null, null);
+        Livewire::test(ListUsers::class)
+            ->assertActionVisible(TestAction::make('addTreasureKeys')->table($real))
+            ->callAction(TestAction::make('addTreasureKeys')->table($real), ['keys' => 4, 'remarks' => 'Purchase adjustment'])
+            ->assertHasNoActionErrors();
+        $this->assertDatabaseHas('treasure_key_entries', [
+            'user_id' => $real->id, 'round_number' => 2, 'keys' => 4,
+            'admin_user_id' => $admin->id, 'remarks' => 'Purchase adjustment',
+        ]);
+        $this->assertSame(4, $service->totalKeys($real));
+        $this->assertTrue($service->activity($real)['chests'][2]['claimable']);
+    }
+
+    public function test_manual_keys_require_permissions_for_both_account_types(): void
     {
         $this->open();
         $admin = $this->keyAdmin();
         $real = $this->user();
         $virtual = $this->user(['is_virtual' => true]);
-        Livewire::test(ListUsers::class)
-            ->assertActionHidden(TestAction::make('addTreasureKeys')->table($real))
-            ->mountAction(TestAction::make('addTreasureKeys')->table($real))
-            ->assertActionNotMounted('addTreasureKeys');
         foreach (['Manage:TreasureChest', 'Update:User'] as $permission) {
             $admin->revokePermissionTo($permission);
-            Livewire::test(ListUsers::class)
-                ->assertActionHidden(TestAction::make('addTreasureKeys')->table($virtual))
-                ->mountAction(TestAction::make('addTreasureKeys')->table($virtual))
-                ->assertActionNotMounted('addTreasureKeys');
+            foreach ([$real, $virtual] as $member) {
+                Livewire::test(ListUsers::class)
+                    ->assertActionHidden(TestAction::make('addTreasureKeys')->table($member))
+                    ->mountAction(TestAction::make('addTreasureKeys')->table($member))
+                    ->assertActionNotMounted('addTreasureKeys');
+            }
             $admin->givePermissionTo($permission);
         }
         $this->assertDatabaseCount('treasure_key_entries', 0);
@@ -699,6 +715,49 @@ class TreasureChestActivityTest extends TestCase
         app(ProductPurchaseService::class)->purchase($buyer, $custom);
         $this->assertSame(5, app(TreasureChestService::class)->totalKeys($referrer));
         $this->assertDatabaseCount('purchase_coupons', 1);
+    }
+
+    public function test_saved_product_rules_apply_to_the_next_purchase_without_restarting_the_round(): void
+    {
+        $this->keyAdmin();
+        $this->open();
+        $owner = $this->user();
+        $buyer = $this->user(['referrer_id' => $owner->id]);
+        $this->fund($buyer);
+        $purchases = app(ProductPurchaseService::class);
+        $chests = app(TreasureChestService::class);
+        $old = $this->product('T1');
+        $purchases->purchase($buyer, $old);
+        $this->assertSame(1, $chests->totalKeys($owner));
+
+        $rules = app(TreasureChestSettings::class)->formData();
+        $rules['products'] = [];
+        $products = [];
+        foreach ([
+            ['Y1', 399999, 1], ['Y2', 1999999, 2], ['PS-1', 3000000, 3], ['MC-1', 3500000, 3],
+            ['Y3', 10999999, 4], ['PS-2', 6000000, 5], ['MC-2', 6500000, 5],
+            ['Y4', 19999999, 15], ['Y5', 39999999, 30],
+        ] as [$code, $price, $keys]) {
+            $type = str_starts_with($code, 'Y') ? Product::TYPE_NORMAL : Product::TYPE_WEEKEND_SPECIAL;
+            $products[$code] = $this->product($code, $price, $type);
+            $rules['products'][] = compact('code', 'price', 'keys') + ['match_weekend_price' => false];
+        }
+        $purchases->purchase($buyer, $products['Y1']);
+        Livewire::test(TreasureChestConfiguration::class)->set('data.products', [])
+            ->fillForm($rules)->call('save')->assertHasNoFormErrors();
+        $this->assertSame(1, $chests->totalKeys($owner));
+        $this->assertSame(1, TreasureChestService::currentRound());
+        $this->assertEquals($rules['products'], $chests->activity($owner)['products']);
+        $this->actingAs($owner, 'web')->get('/treasure-chest')->assertOk()
+            ->assertSeeInOrder(array_column($rules['products'], 'code'))->assertDontSee('<h3>T1</h3>', false);
+        foreach ($rules['products'] as $rule) {
+            $order = $purchases->purchase($buyer, $products[$rule['code']]);
+            $this->assertDatabaseHas('treasure_key_entries', [
+                'user_product_id' => $order->id, 'user_id' => $owner->id, 'keys' => $rule['keys'],
+            ]);
+        }
+        $purchases->purchase($buyer, $old);
+        $this->assertSame(1 + array_sum(array_column($rules['products'], 'keys')), $chests->totalKeys($owner));
     }
 
     public function test_reward_visibility_is_shared_by_settings_page_quick_settings_and_member_page(): void

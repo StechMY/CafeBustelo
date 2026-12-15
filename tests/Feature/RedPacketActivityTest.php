@@ -552,7 +552,7 @@ class RedPacketActivityTest extends TestCase
                 $page = Livewire::test(ListUsers::class);
                 foreach (['setNextRedPacketPrize' => $rain, 'addTreasureKeys' => $chests] as $action => $enabled) {
                     $page->{$enabled ? 'assertActionVisible' : 'assertActionHidden'}(TestAction::make($action)->table($virtual));
-                    $page->assertActionHidden(TestAction::make($action)->table($real));
+                    $page->{$action === 'addTreasureKeys' && $enabled ? 'assertActionVisible' : 'assertActionHidden'}(TestAction::make($action)->table($real));
                 }
             }
         }

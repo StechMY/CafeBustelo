@@ -489,9 +489,8 @@ class UsersTable
                     ->label(__('treasure_chest.add_keys'))
                     ->icon('heroicon-o-key')
                     ->color('warning')
-                    ->visible(fn(?User $record): bool => $record?->is_virtual === true
-                        && Setting::bool(TreasureChestService::SETTING_ENABLED))
-                    ->authorize(fn(?User $record): bool => $record?->is_virtual === true
+                    ->visible(fn (): bool => Setting::bool(TreasureChestService::SETTING_ENABLED))
+                    ->authorize(fn(?User $record): bool => $record !== null
                         && Setting::bool(TreasureChestService::SETTING_ENABLED)
                         && TreasureChestClaimResource::canViewAny()
                         && UserResource::canEdit($record)
@@ -510,7 +509,7 @@ class UsersTable
                     ->action(function (User $record, array $data, Action $action): void {
                         DB::transaction(function () use ($record, $data, $action): void {
                             $user = User::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
-                            abort_unless($user->is_virtual && TreasureChestClaimResource::canViewAny()
+                            abort_unless(TreasureChestClaimResource::canViewAny()
                                 && Setting::bool(TreasureChestService::SETTING_ENABLED)
                                 && UserResource::canEdit($user) && FilamentSupportScope::canAccessUser($user), 403);
                             $round = TreasureChestService::currentRound(lock: true);
