@@ -38,6 +38,7 @@ return [
     'deposit_expired_help' => '付款时限已结束，请勿继续使用旧链接付款。如果你已经付款，请勿重复支付，系统会继续核对到账结果。',
     'approve_instant_confirmation' => '此操作审核通过提现并立即提交真实 YDPAY 付款。资金继续锁定，只有验证通过的 YDPAY 状态 2 才确认付款完成。',
     'deposit_statuses' => [
+        'create_timeout' => '创建超时（继续对账）',
         '0' => '0 · 已初始化（未付款）',
         '1' => '1 · 等待付款',
         '2' => '2 · 已付款',

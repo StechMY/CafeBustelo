@@ -905,6 +905,87 @@ class YdPayGatewayTest extends TestCase
         Livewire::test(ViewRechargeRequest::class, ['record' => $order->getRouteKey()])->assertSee('Expired locally (unpaid)');
     }
 
+    public function test_missing_deposit_creation_leaves_pending_queue_at_its_deadline_and_can_still_settle_once(): void
+    {
+        $this->freezeTime();
+        $order = $this->deposit();
+        $order->update(['gateway_payment_status' => 'create_pending',
+            'gateway_meta' => ['deposit_expires_at' => now()->addMinutes(90)->toAtomString()]]);
+        $manual = RechargeRequest::create(['user_id' => $order->user_id, 'deposit_method' => 'manual',
+            'amount' => '10000.00', 'status' => 'pending']);
+        $missing = ['retCode' => '9999', 'retMsg' => '支付订单不存在'];
+        $paid = $this->depositPayload($order, '2');
+        Http::fake(['gateway.example/api/pay/query_order' => Http::sequence()
+            ->push($missing)->push($missing)->push($missing)->push($paid)]);
+        $this->travel(89)->minutes();
+        $this->artisan('ydpay:process-orders deposit')->assertSuccessful();
+        $this->assertSame('2', RechargeRequestResource::getNavigationBadge());
+        $poller = Livewire::test('admin-pending-request-poller')->assertSet('lastRechargeCount', 2);
+        $this->travel(1)->minute();
+        $this->artisan('ydpay:process-orders deposit')->assertSuccessful();
+        $this->assertSame('1', RechargeRequestResource::getNavigationBadge());
+        $poller->call('poll')->assertSet('lastRechargeCount', 1)->assertDispatched('refresh-sidebar')
+            ->assertNotDispatched('admin-request-alert');
+        $timeout = now()->toAtomString();
+        $this->travel(1)->minute();
+        $this->artisan('ydpay:process-orders deposit')->assertSuccessful();
+        $order->refresh();
+        $this->assertSame($timeout, $order->gateway_meta['deposit_creation_timed_out_at']);
+        $this->assertSame('pending', $order->status);
+        $this->assertSame('create_pending', $order->gateway_payment_status);
+        $this->assertFalse($order->isGatewayExpired());
+        $this->assertDatabaseCount('wallet_transactions', 0);
+        $metrics = app(CafeDashboardMetricsService::class)->requestOverview(
+            DashboardFilterData::fromFilamentFilters(['startDate' => $order->created_at->toDateString()]), [$order->user_id],
+        );
+        $this->assertSame(1, $metrics['pending_recharge_count']);
+        $this->assertEquals(10000, $metrics['pending_recharge_amount']);
+        $this->loginAdmin();
+        Livewire::test(ListRechargeRequests::class)
+            ->filterTable('status', 'pending')
+            ->assertCanSeeTableRecords([$manual])->assertCanNotSeeTableRecords([$order])
+            ->filterTable('status', 'create_timeout')
+            ->assertCanSeeTableRecords([$order])->assertCanNotSeeTableRecords([$manual])
+            ->assertSee(__('ydpay.deposit_statuses.create_timeout'));
+
+        $this->artisan('ydpay:process-orders deposit')->assertSuccessful();
+        $callback = $this->signed([...$paid, 'backType' => '2', 'income' => '5000000']);
+        $this->post('/payment-gateway/ydpay/deposit/callback?'.http_build_query($callback))->assertOk();
+        $this->assertTrue($order->fresh()->isPaymentConfirmed());
+        $this->assertSame('50000.00', Wallet::query()->sole()->balance);
+        $this->assertDatabaseCount('wallet_transactions', 1);
+        Livewire::test(ListRechargeRequests::class)->filterTable('status', 'create_timeout')
+            ->assertCanNotSeeTableRecords([$order]);
+    }
+
+    public function test_creation_timeout_requires_a_missing_order_query_without_payment_evidence(): void
+    {
+        $order = $this->deposit();
+        $order->forceFill(['created_at' => now()->subHours(2), 'gateway_payment_status' => 'create_pending'])->save();
+        $missing = ['retCode' => '9999', 'retMsg' => '支付订单不存在'];
+        Http::fake(['gateway.example/api/pay/query_order' => Http::sequence()
+            ->push($missing, 500)->push(['retCode' => '9999', 'retMsg' => '服务不可用'])
+            ->push($missing)->push($missing)->push($missing)->push($missing)]);
+        foreach ([[], [], ['gateway_order_uid' => '123'], ['gateway_order_uid' => null, 'gateway_payment_status' => 'pending'],
+            ['gateway_payment_status' => 'refund_review']] as $values) {
+            $order->refresh()->update($values);
+            $this->artisan('ydpay:process-orders deposit')->assertSuccessful();
+            $this->assertSame('1', RechargeRequestResource::getNavigationBadge());
+        }
+        $order->update(['gateway_payment_status' => 'create_pending']);
+        $this->artisan('ydpay:process-orders deposit')->assertSuccessful();
+        $this->assertSame('0', RechargeRequestResource::getNavigationBadge());
+        $this->assertDatabaseCount('wallet_transactions', 0);
+
+        // A late provider update can close the order or put it back into financial review.
+        $service = app(YdPayRechargeService::class);
+        $service->process($this->depositPayload($order, '-2'), 'sync');
+        $this->assertSame('0', RechargeRequestResource::getNavigationBadge());
+        $service->process($this->depositPayload($order, '4'), 'sync');
+        $this->assertSame('1', RechargeRequestResource::getNavigationBadge());
+        $this->assertFalse($order->fresh()->isCreationTimedOut());
+    }
+
     public function test_deposit_expiry_uses_the_creation_setting_snapshot(): void
     {
         $this->freezeTime();

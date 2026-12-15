@@ -38,6 +38,7 @@ return [
     'deposit_expired_help' => 'Batas waktu pembayaran telah berakhir. Jangan membayar melalui tautan lama. Jika sudah membayar, jangan membayar lagi; sistem akan terus memeriksa konfirmasi.',
     'approve_instant_confirmation' => 'Menyetujui penarikan dan langsung mengirim pembayaran YDPAY nyata. Dana tetap terkunci; hanya status YDPAY 2 terverifikasi yang mengonfirmasi pembayaran.',
     'deposit_statuses' => [
+        'create_timeout' => 'Pembuatan pesanan kedaluwarsa (pembayaran masih diperiksa)',
         '0' => '0 · Diinisialisasi (belum dibayar)',
         '1' => '1 · Menunggu pembayaran',
         '2' => '2 · Sudah dibayar',

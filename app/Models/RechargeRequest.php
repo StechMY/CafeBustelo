@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 class RechargeRequest extends Model
@@ -36,8 +37,25 @@ class RechargeRequest extends Model
         return $this->isGatewayDeposit() && $this->gateway_provider === 'ydpay' && $this->gateway_payment_status === 'expired';
     }
 
+    public function ydPayDepositDeadline(): Carbon
+    {
+        // Orders predating the deadline snapshot used a fixed 60-minute window.
+        return Carbon::parse($this->gateway_meta['deposit_expires_at'] ?? $this->created_at->copy()->addMinutes(60));
+    }
+
+    public function isCreationTimedOut(): bool
+    {
+        return $this->isPending() && $this->gateway_provider === 'ydpay'
+            && $this->gateway_payment_status === 'create_pending'
+            && isset($this->gateway_meta['deposit_creation_timed_out_at']);
+    }
+
     public function gatewayStatusLabel(): string
     {
+        if ($this->isCreationTimedOut()) {
+            return __('ydpay.deposit_statuses.create_timeout');
+        }
+
         if ($this->gateway_provider === 'ydpay') {
             $raw = data_get($this->gateway_meta, 'ydpay_status');
             $key = 'ydpay.deposit_statuses.'.($this->requiresGatewayReview() || $this->isGatewayExpired() ? $this->gateway_payment_status : ($raw ?? $this->gateway_payment_status));
@@ -137,8 +155,12 @@ class RechargeRequest extends Model
     public function scopePendingUnexpired(Builder $query): Builder
     {
         return $query->where('status', 'pending')
-            ->where(fn (Builder $query) => $query->whereNull('gateway_payment_status')
-                ->orWhere('gateway_payment_status', '!=', 'expired'));
+            ->where(fn (Builder $q) => $q->whereNull('gateway_payment_status')
+                ->orWhereNull('gateway_provider')
+                ->orWhere('gateway_provider', '!=', 'ydpay')
+                ->orWhereNotIn('gateway_payment_status', ['expired', 'closed', 'failed', 'create_pending'])
+                ->orWhere(fn (Builder $creating) => $creating->where('gateway_payment_status', 'create_pending')
+                    ->whereNull('gateway_meta->deposit_creation_timed_out_at')));
     }
 
     public function isApproved(): bool

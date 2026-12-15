@@ -397,7 +397,7 @@ class CafeDashboardMetricsService
         ?array $visibleUserIds = null,
     ): array {
         $pendingRecharge = RechargeRequest::query()
-            ->where('status', 'pending')
+            ->pendingUnexpired()
             ->whereBetween('created_at', [$filters->dateFrom, $filters->dateTo])
             ->tap(fn(Builder $query) => $this->applyRelatedUserScope(
                 $query,

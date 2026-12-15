@@ -28,6 +28,17 @@ class YdPayDiagnostics
             if ($current) {
                 $meta = $order->gateway_meta ?? [];
                 $meta['ydpay_last_error'] = $diagnostic;
+                // Queue visibility only. An unsigned "not found" cannot settle or reject a payment.
+                if ($order instanceof RechargeRequest && $order->isGatewayDeposit() && $order->isPending()
+                    && $order->gateway_payment_status === 'create_pending'
+                    && ! $order->gateway_order_uid && ! $order->gateway_payment_uid && ! $order->gateway_payment_url
+                    && ! $order->gateway_completed_at && ! $order->gateway_last_callback_at && $order->gateway_final_amount === null
+                    && ! isset($meta['deposit_creation_timed_out_at']) && empty($meta['environment_review'])
+                    && $diagnostic['endpoint'] === '/api/pay/query_order' && $diagnostic['kind'] === 'provider_error'
+                    && $diagnostic['http_status'] === 200 && $diagnostic['retCode'] === '9999'
+                    && $diagnostic['retMsg'] === '支付订单不存在' && now()->gte($order->ydPayDepositDeadline())) {
+                    $meta['deposit_creation_timed_out_at'] = now()->toAtomString();
+                }
                 if (in_array($diagnostic['endpoint'], ['/api/agentpay/apply', '/api/pay/create_order'], true)) {
                     $meta['ydpay_submission_error'] ??= $diagnostic;
                 }

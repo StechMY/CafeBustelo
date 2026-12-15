@@ -8,7 +8,6 @@ use App\Services\PaymentGateway\PaymentGatewayEventRecorder;
 use App\Services\PaymentGateway\YdPayGateway;
 use App\Services\RechargeApprovalService;
 use App\Services\Settings\YdPaySettings;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -153,8 +152,7 @@ class YdPayRechargeService
                 }
                 $meta = array_merge($order->gateway_meta ?? [], ['ydpay_status' => $status]);
                 if ($source === 'sync' && in_array($status, ['0', '1'], true)) {
-                    // Legacy orders use 60 minutes. New orders retain their snapshotted deadline.
-                    $expiresAt = Carbon::parse($meta['deposit_expires_at'] ?? $order->created_at->copy()->addMinutes(60));
+                    $expiresAt = $order->ydPayDepositDeadline();
                     if (now()->gte($expiresAt)) {
                         // Local expiry is not a provider close: keep reconciling for verified late payments.
                         $state = 'expired';

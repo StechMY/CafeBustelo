@@ -30,6 +30,10 @@ new class extends Component
 
         $hasNewRequest = false;
 
+        if ($rechargeCount !== $this->lastRechargeCount) {
+            $this->dispatch('refresh-sidebar');
+        }
+
         if ($rechargeCount > $this->lastRechargeCount) {
             $hasNewRequest = true;
 
@@ -75,7 +79,7 @@ new class extends Component
     private function pendingRechargeCount(): int
     {
         return FilamentSupportScope::applyToUserOwnedQuery(RechargeRequest::query())
-            ->where('status', 'pending')
+            ->pendingUnexpired()
             ->count();
     }
 

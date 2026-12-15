@@ -38,6 +38,7 @@ return [
     'deposit_expired_help' => 'Thời hạn thanh toán đã kết thúc. Vui lòng không dùng liên kết cũ để trả tiền. Nếu đã thanh toán, đừng trả lại; hệ thống sẽ tiếp tục kiểm tra xác nhận.',
     'approve_instant_confirmation' => 'Duyệt yêu cầu và gửi thanh toán YDPAY thực ngay. Tiền vẫn bị khóa; chỉ trạng thái YDPAY 2 đã xác minh mới xác nhận thanh toán.',
     'deposit_statuses' => [
+        'create_timeout' => 'Quá hạn tạo đơn (vẫn đang đối soát)',
         '0' => '0 · Đã khởi tạo (chưa trả)',
         '1' => '1 · Chờ thanh toán',
         '2' => '2 · Đã thanh toán',

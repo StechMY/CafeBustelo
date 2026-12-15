@@ -363,12 +363,15 @@ class RechargeRequestsTable
                     ->label(__('filament.status'))
                     ->options([
                         'pending' => __('filament.pending'),
+                        'create_timeout' => __('ydpay.deposit_statuses.create_timeout'),
                         'expired' => __('ydpay.deposit_statuses.expired'),
                         'approved' => __('filament.approved'),
                         'rejected' => __('filament.rejected'),
                     ])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                         'pending' => $query->pendingUnexpired(),
+                        'create_timeout' => $query->where('status', 'pending')->where('gateway_provider', 'ydpay')
+                            ->where('gateway_payment_status', 'create_pending')->whereNotNull('gateway_meta->deposit_creation_timed_out_at'),
                         'expired' => $query->where('gateway_payment_status', 'expired'),
                         'approved', 'rejected' => $query->where('status', $data['value']),
                         default => $query,
@@ -883,6 +886,9 @@ class RechargeRequestsTable
     private static function statusColor(
         RechargeRequest $record
     ): string {
+        if ($record->isCreationTimedOut()) {
+            return 'gray';
+        }
         if ($record->gateway_provider === 'ydpay') {
             return $record->requiresGatewayReview() ? 'danger' : match ($record->gateway_payment_status) {
                 'completed' => 'success', 'failed', 'closed' => 'danger',

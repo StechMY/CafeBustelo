@@ -38,6 +38,7 @@ return [
     'deposit_expired_help' => 'The payment window has ended. Please do not pay using the old link. If you already paid, do not pay again; we will continue checking for confirmation.',
     'approve_instant_confirmation' => 'This approves the withdrawal and sends a real YDPAY payout immediately. Funds stay locked; only verified YDPAY status 2 confirms payment.',
     'deposit_statuses' => [
+        'create_timeout' => 'Creation timed out (still checking payment)',
         '0' => '0 · Initialized (unpaid)',
         '1' => '1 · Awaiting payment',
         '2' => '2 · Paid',
