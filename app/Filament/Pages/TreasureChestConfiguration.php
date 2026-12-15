@@ -5,6 +5,9 @@ namespace App\Filament\Pages;
 use App\Filament\Resources\TreasureChestClaims\TreasureChestClaimResource;
 use App\Models\Product;
 use App\Services\Settings\TreasureChestSettings;
+use App\Services\TreasureChestService;
+use Filament\Actions\Action;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -12,8 +15,10 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Livewire\Attributes\Locked;
 use UnitEnum;
 
 class TreasureChestConfiguration extends Page
@@ -23,6 +28,9 @@ class TreasureChestConfiguration extends Page
     protected static ?int $navigationSort = 27;
 
     public ?array $data = [];
+
+    #[Locked]
+    public int $roundNumber;
 
     public static function canAccess(): bool
     {
@@ -46,13 +54,47 @@ class TreasureChestConfiguration extends Page
 
     public function getSubheading(): ?string
     {
-        return __('treasure_chest.configuration_help');
+        return __('treasure_chest.round_number', ['number' => $this->roundNumber]).' · '.__('treasure_chest.configuration_help');
     }
 
     public function mount(): void
     {
         abort_unless(static::canAccess(), 403);
+        $this->roundNumber = TreasureChestService::currentRound();
         $this->form->fill(app(TreasureChestSettings::class)->formData());
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('startNewRound')
+                ->label(__('treasure_chest.start_round'))->icon('heroicon-o-arrow-path')->color('danger')
+                ->requiresConfirmation()->modalWidth('lg')
+                ->modalHeading(fn (): string => __('treasure_chest.confirm_round', ['number' => $this->roundNumber + 1]))
+                ->modalDescription(__('treasure_chest.round_warning'))
+                ->modalContent(view('filament.pages.treasure-chest-round-impact'))
+                ->modalSubmitActionLabel(__('treasure_chest.confirm_reset'))
+                ->schema([
+                    DateTimePicker::make('starts_at')->label(__('treasure_chest.starts_at'))
+                        ->helperText(__('treasure_chest.round_schedule', ['timezone' => config('app.timezone')]))
+                        ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false)
+                        ->nullable()->after(fn (): string => now(config('app.timezone'))->toDateTimeString()),
+                    DateTimePicker::make('ends_at')->label(__('treasure_chest.ends_at'))
+                        ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false)
+                        ->nullable()->after(fn (Get $get): string => $get('starts_at') ?: now(config('app.timezone'))->toDateTimeString()),
+                ])
+                ->action(function (array $data, TreasureChestService $service): void {
+                    abort_unless(static::canAccess(), 403);
+                    if (! $service->startNewRound($this->roundNumber, $data['starts_at'] ?? null, $data['ends_at'] ?? null)) {
+                        Notification::make()->title(__('treasure_chest.round_changed'))->warning()->send();
+
+                        return;
+                    }
+
+                    $this->roundNumber++;
+                    Notification::make()->title(__('treasure_chest.round_created', ['number' => $this->roundNumber]))->success()->send();
+                }),
+        ];
     }
 
     public function form(Schema $schema): Schema

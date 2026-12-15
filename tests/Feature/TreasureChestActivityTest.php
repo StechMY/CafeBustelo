@@ -10,6 +10,7 @@ use App\Models\AdminUser;
 use App\Models\Product;
 use App\Models\PurchaseCoupon;
 use App\Models\Setting;
+use App\Models\TreasureChestClaim;
 use App\Models\TreasureKeyEntry;
 use App\Models\User;
 use App\Models\UserProduct;
@@ -437,6 +438,112 @@ class TreasureChestActivityTest extends TestCase
             ->assertActionNotMounted('addTreasureKeys');
     }
 
+    public function test_migration_keeps_existing_keys_claims_and_coupon_links_in_round_one(): void
+    {
+        $migration = require database_path('migrations/2026_12_15_000003_add_treasure_chest_rounds.php');
+        $migration->down();
+        $member = $this->user();
+        $this->keys($member, 40);
+        $claim = TreasureChestClaim::query()->create([
+            'user_id' => $member->id, 'chest_number' => 9, ...config('treasure_chest.prizes.9'),
+        ]);
+        $coupon = PurchaseCoupon::query()->create([
+            'user_id' => $member->id, 'treasure_chest_claim_id' => $claim->id, 'discount_percent' => 20,
+        ]);
+
+        $migration->up();
+        $activity = app(TreasureChestService::class)->activity($member);
+        $this->assertSame(1, $activity['round_number']);
+        $this->assertSame(60, $activity['total_keys']);
+        $this->assertTrue($activity['chests'][8]['claimed']);
+        $this->assertDatabaseHas('treasure_chest_claims', ['id' => $claim->id, 'round_number' => 1]);
+        $this->assertDatabaseHas('purchase_coupons', ['id' => $coupon->id, 'treasure_chest_claim_id' => $claim->id]);
+    }
+
+    public function test_new_round_resets_progress_but_preserves_awards_and_per_round_history(): void
+    {
+        $this->keyAdmin();
+        $this->open();
+        $service = app(TreasureChestService::class);
+        $member = $this->user();
+        $buyer = $this->user(['referrer_id' => $member->id]);
+        $this->fund($buyer);
+        $product = $this->product('W5', 38500000);
+        $purchase = app(ProductPurchaseService::class)->purchase($buyer, $product);
+        $old = $service->claim($member, 9);
+        $this->assertSame(60, $service->totalKeys($member));
+        $settings = app(TreasureChestSettings::class);
+        $rules = $settings->formData();
+        $rules['show_rewards'] = true;
+        $rules['prizes'][9]['amount'] = 100000;
+        $settings->save($rules);
+        Setting::setValue(TreasureChestService::SETTING_END, '2026-11-01 13:00:00');
+
+        $page = Livewire::test(TreasureChestConfiguration::class)->assertActionVisible('startNewRound')
+            ->mountAction('startNewRound')->assertMountedActionModalSee('Start treasure chest round 2?')
+            ->assertMountedActionModalSee(__('treasure_chest.round_reset'))
+            ->assertMountedActionModalSee(__('treasure_chest.round_retained'));
+        $this->assertSame(1, TreasureChestService::currentRound());
+        $page->callMountedAction()->assertHasNoActionErrors()->assertSet('roundNumber', 2);
+
+        $activity = $service->activity($member);
+        $this->assertTrue($activity['enabled']);
+        $this->assertTrue($activity['show_rewards']);
+        $this->assertEmpty($activity['ends_at']);
+        $this->assertSame(0, $activity['total_keys']);
+        $this->assertSame(0, $service->keyHistory($member)->total());
+        $this->assertSame(array_fill(0, 9, false), array_column($activity['chests'], 'claimed'));
+        $this->assertSame(array_fill(0, 9, false), array_column($activity['chests'], 'claimable'));
+        $this->assertDatabaseHas('purchase_coupons', ['treasure_chest_claim_id' => $old->id]);
+        $this->assertEquals(500000, $member->wallets()->where('type', Wallet::TYPE_WITHDRAWABLE)->value('balance'));
+        $service->givePurchaseKeys($buyer, $purchase);
+        $this->assertSame(0, $service->totalKeys($member));
+
+        app(ProductPurchaseService::class)->purchase($buyer, $product);
+        $this->assertSame(40, $service->totalKeys($member));
+        $this->actingAs($member, 'web')->postJson('/treasure-chest/claim', ['chest_number' => 9, 'round_number' => 1])
+            ->assertStatus(400);
+        $this->assertDatabaseCount('treasure_chest_claims', 1);
+        $new = $service->claim($member, 9, 2);
+        $this->assertSame($new->id, $service->claim($member, 9, 2)->id);
+        $this->assertSame(2, $service->keyHistory($member)->total());
+        $this->assertDatabaseCount('purchase_coupons', 2);
+        $this->assertEquals(600000, $member->wallets()->where('type', Wallet::TYPE_WITHDRAWABLE)->value('balance'));
+        Livewire::test(ManageTreasureChestClaims::class)->filterTable('round_number', 1)
+            ->assertCanSeeTableRecords([$old])->assertCanNotSeeTableRecords([$new]);
+    }
+
+    public function test_new_round_validates_schedule_and_rejects_stale_confirmations_and_manual_keys(): void
+    {
+        $this->keyAdmin();
+        $this->open();
+        $virtual = $this->user(['is_virtual' => true]);
+        $this->keys($virtual, 10);
+        $manualAction = TestAction::make('addTreasureKeys')->table($virtual);
+        $manual = Livewire::test(ListUsers::class)->mountAction($manualAction)
+            ->setActionData(['keys' => 12, 'remarks' => 'Old round']);
+        $stale = Livewire::test(TreasureChestConfiguration::class)->mountAction('startNewRound');
+        $start = now(config('app.timezone'))->addDay();
+        $end = $start->copy()->addDay();
+        $page = Livewire::test(TreasureChestConfiguration::class)->mountAction('startNewRound');
+        $page->setActionData(['starts_at' => $start->toDateTimeString(), 'ends_at' => $start->toDateTimeString()])
+            ->callMountedAction()->assertHasActionErrors(['ends_at']);
+        $this->assertSame(1, TreasureChestService::currentRound());
+        $page->setActionData(['ends_at' => $end->toDateTimeString()])->callMountedAction()->assertHasNoActionErrors();
+        $stale->callMountedAction()->assertNotified(__('treasure_chest.round_changed'));
+        $manual->callMountedAction()->assertNotified(__('treasure_chest.round_changed'));
+        $service = app(TreasureChestService::class);
+        $this->assertSame(2, TreasureChestService::currentRound());
+        $this->assertSame(0, $service->totalKeys($virtual));
+        $this->assertFalse($service->isActiveAt());
+        $this->assertTrue($service->isActiveAt($start));
+        $this->assertFalse($service->isActiveAt($end));
+        $this->travelTo($start);
+        Livewire::test(ListUsers::class)->callAction($manualAction, ['keys' => 3, 'remarks' => 'New round'])
+            ->assertHasNoActionErrors();
+        $this->assertSame(3, $service->totalKeys($virtual));
+    }
+
     public function test_configuration_page_loads_defaults_and_saves_custom_rewards_and_product_rules(): void
     {
         $this->keyAdmin();
@@ -494,8 +601,11 @@ class TreasureChestActivityTest extends TestCase
     public function test_configuration_requires_manage_permission_even_on_save(): void
     {
         $admin = $this->keyAdmin();
+        $pending = Livewire::test(TreasureChestConfiguration::class)->mountAction('startNewRound');
         $page = Livewire::test(TreasureChestConfiguration::class)->assertOk();
         $admin->revokePermissionTo('Manage:TreasureChest');
+        $pending->callMountedAction()->assertForbidden();
+        $this->assertSame(1, TreasureChestService::currentRound());
         Livewire::test(TreasureChestConfiguration::class)->assertForbidden();
         $page->call('save')->assertForbidden();
         $this->assertNull(Setting::getValue(TreasureChestSettings::RULES));

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TreasureChestClaim extends Model
 {
-    protected $fillable = ['user_id', 'chest_number', 'threshold', 'amount', 'keys', 'discount_percent'];
+    protected $fillable = ['user_id', 'round_number', 'chest_number', 'threshold', 'amount', 'keys', 'discount_percent'];
 
     protected function casts(): array
     {

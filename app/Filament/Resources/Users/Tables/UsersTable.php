@@ -22,6 +22,7 @@ use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -500,18 +501,25 @@ class UsersTable
                         'count' => app(TreasureChestService::class)->totalKeys($record),
                     ]))
                     ->schema([
+                        Hidden::make('round_number')->default(fn (): int => TreasureChestService::currentRound())->required(),
                         TextInput::make('keys')->label(__('treasure_chest.keys_to_add'))
                             ->required()->integer()->minValue(1)->maxValue(4294967295)->step(1),
                         TextInput::make('remarks')->label(__('filament.remarks'))
                             ->required()->maxLength(255),
                     ])
-                    ->action(function (User $record, array $data): void {
-                        DB::transaction(function () use ($record, $data): void {
+                    ->action(function (User $record, array $data, Action $action): void {
+                        DB::transaction(function () use ($record, $data, $action): void {
                             $user = User::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
                             abort_unless($user->is_virtual && TreasureChestClaimResource::canViewAny()
                                 && Setting::bool(TreasureChestService::SETTING_ENABLED)
                                 && UserResource::canEdit($user) && FilamentSupportScope::canAccessUser($user), 403);
+                            $round = TreasureChestService::currentRound(lock: true);
+                            if ($round !== (int) $data['round_number']) {
+                                Notification::make()->title(__('treasure_chest.round_changed'))->warning()->send();
+                                $action->cancel();
+                            }
                             TreasureKeyEntry::query()->create([
+                                'round_number' => $round,
                                 'user_id' => $user->id, 'keys' => $data['keys'],
                                 'admin_user_id' => Filament::auth()->id(), 'remarks' => $data['remarks'],
                             ]);

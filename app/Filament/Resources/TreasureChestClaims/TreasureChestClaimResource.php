@@ -4,10 +4,12 @@ namespace App\Filament\Resources\TreasureChestClaims;
 
 use App\Filament\Resources\TreasureChestClaims\Pages\ManageTreasureChestClaims;
 use App\Models\TreasureChestClaim;
+use App\Services\TreasureChestService;
 use App\Support\FilamentSupportScope;
 use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
@@ -49,12 +51,17 @@ class TreasureChestClaimResource extends Resource
     {
         return $table->columns([
             TextColumn::make('user.username')->label(__('treasure_chest.member'))->searchable(),
+            TextColumn::make('round_number')->label(__('treasure_chest.round'))->sortable(),
             TextColumn::make('chest_number')->label(__('treasure_chest.chest'))->sortable(),
             TextColumn::make('threshold')->label(__('treasure_chest.threshold')),
             TextColumn::make('amount')->label(__('golden_egg.cash_amount'))->numeric()->suffix(' VND'),
             TextColumn::make('keys')->label(__('treasure_chest.keys')),
             TextColumn::make('discount_percent')->label(__('golden_egg.discount_percent'))->suffix('%'),
             TextColumn::make('created_at')->label(__('treasure_chest.claimed_at'))->dateTime()->sortable(),
+        ])->filters([
+            SelectFilter::make('round_number')->label(__('treasure_chest.round'))
+                ->options(fn (): array => collect(range(TreasureChestService::currentRound(), 1))
+                    ->mapWithKeys(fn (int $round): array => [$round => __('treasure_chest.round_number', ['number' => $round])])->all()),
         ])->defaultSort('id', 'desc');
     }
 

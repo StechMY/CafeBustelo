@@ -20,9 +20,12 @@ class TreasureChestController extends Controller
 
     public function claim(Request $request, TreasureChestService $service): JsonResponse
     {
-        $data = $request->validate(['chest_number' => ['required', 'integer', 'between:1,9']]);
+        $data = $request->validate([
+            'chest_number' => ['required', 'integer', 'between:1,9'],
+            'round_number' => ['sometimes', 'integer', 'min:1'],
+        ]);
         try {
-            $claim = $service->claim($request->user(), (int) $data['chest_number']);
+            $claim = $service->claim($request->user(), (int) $data['chest_number'], $data['round_number'] ?? null);
 
             return ApiResponse::success(['claim' => $claim, 'activity' => $service->activity($request->user())]);
         } catch (RuntimeException $exception) {

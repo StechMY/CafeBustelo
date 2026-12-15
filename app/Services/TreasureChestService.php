@@ -22,24 +22,55 @@ class TreasureChestService
     public const SETTING_ENABLED = 'treasure_chest_enabled';
     public const SETTING_START = 'treasure_chest_starts_at';
     public const SETTING_END = 'treasure_chest_ends_at';
+    private const SETTING_ROUND = 'treasure_chest_round';
 
     public function __construct(private readonly WalletService $walletService)
     {
     }
 
-    public function isActiveAt(?CarbonInterface $time = null): bool
+    public static function currentRound(bool $lock = false): int
     {
-        return $this->activityStatus($time) === 'active';
+        return (int) Setting::query()->where('key', self::SETTING_ROUND)
+            ->when($lock, fn ($query) => $query->sharedLock())->firstOrFail()->value;
     }
 
-    private function activityStatus(?CarbonInterface $time = null): string
+    public function startNewRound(int $expectedRound, ?string $start, ?string $end): bool
     {
-        if (! Setting::bool(self::SETTING_ENABLED)) {
+        return DB::transaction(function () use ($expectedRound, $start, $end): bool {
+            // Only one confirmation from a given round can advance it.
+            $updated = Setting::query()->where('key', self::SETTING_ROUND)->where('value', (string) $expectedRound)
+                ->update(['value' => (string) ($expectedRound + 1)]);
+            if (! $updated) {
+                return false;
+            }
+
+            Setting::setValue(self::SETTING_START, $start ?: now(config('app.timezone'))->toDateTimeString());
+            Setting::setValue(self::SETTING_END, $end ?? '');
+            Setting::setValue(self::SETTING_ENABLED, true);
+
+            return true;
+        }, 3);
+    }
+
+    private function schedule(bool $lock = false): array
+    {
+        return Setting::query()->whereIn('key', [self::SETTING_ROUND, self::SETTING_ENABLED, self::SETTING_START, self::SETTING_END])
+            ->when($lock, fn ($query) => $query->sharedLock())->pluck('value', 'key')->all();
+    }
+
+    public function isActiveAt(?CarbonInterface $time = null): bool
+    {
+        return $this->activityStatus($this->schedule(), $time) === 'active';
+    }
+
+    private function activityStatus(array $schedule, ?CarbonInterface $time = null): string
+    {
+        if (! filter_var($schedule[self::SETTING_ENABLED] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             return 'closed';
         }
         $time ??= now();
-        $start = Setting::getValue(self::SETTING_START);
-        $end = Setting::getValue(self::SETTING_END);
+        $start = $schedule[self::SETTING_START] ?? null;
+        $end = $schedule[self::SETTING_END] ?? null;
 
         if ($start && $time->lt(Carbon::parse($start, config('app.timezone')))) {
             return 'scheduled';
@@ -53,7 +84,7 @@ class TreasureChestService
 
     public function givePurchaseKeys(User $buyer, UserProduct $purchase): void
     {
-        if (! $buyer->referrer_id || ! $this->isActiveAt($purchase->purchased_at)) {
+        if (! $buyer->referrer_id) {
             return;
         }
         $code = strtoupper(str_replace('-', '', $purchase->meta['product_code_snapshot'] ?? ''));
@@ -81,31 +112,41 @@ class TreasureChestService
         }
 
         DB::transaction(function () use ($buyer, $purchase, $keys): void {
+            $schedule = $this->schedule(lock: true);
+            if ($this->activityStatus($schedule, $purchase->purchased_at) !== 'active') {
+                return;
+            }
             $referrer = User::query()->whereKey($buyer->referrer_id)->lockForUpdate()->first();
             if (! $referrer || $referrer->id === $buyer->id) {
                 return;
             }
             TreasureKeyEntry::query()->firstOrCreate(['user_product_id' => $purchase->id], [
+                'round_number' => $schedule[self::SETTING_ROUND],
                 'user_id' => $referrer->id, 'invited_user_id' => $buyer->id, 'keys' => $keys,
             ]);
         }, 3);
     }
 
-    public function totalKeys(User $user): int
+    public function totalKeys(User $user, ?int $round = null): int
     {
-        return (int) TreasureKeyEntry::query()->where('user_id', $user->id)->sum('keys')
-            + (int) TreasureChestClaim::query()->where('user_id', $user->id)->sum('keys');
+        $scope = ['user_id' => $user->id, 'round_number' => $round ?? self::currentRound()];
+
+        return (int) TreasureKeyEntry::query()->where($scope)->sum('keys')
+            + (int) TreasureChestClaim::query()->where($scope)->sum('keys');
     }
 
     public function keyHistory(User $user): LengthAwarePaginator
     {
+        $round = self::currentRound();
         $entries = DB::table('treasure_key_entries as entries')
             ->leftJoin('users as buyers', 'buyers.id', '=', 'entries.invited_user_id')
             ->leftJoin('user_products as purchases', 'purchases.id', '=', 'entries.user_product_id')
             ->where('entries.user_id', $user->id)
+            ->where('entries.round_number', $round)
             ->select(['entries.id', 'entries.keys', 'entries.created_at', 'buyers.username', 'purchases.meta'])
             ->selectRaw("CASE WHEN entries.user_product_id IS NOT NULL OR entries.invited_user_id IS NOT NULL THEN 'purchase' ELSE 'manual' END as source, NULL as chest_number");
         $claims = DB::table('treasure_chest_claims')
+            ->where('round_number', $round)
             ->where('user_id', $user->id)->where('keys', '>', 0)
             ->select(['id', 'keys', 'created_at'])
             ->selectRaw("NULL as username, NULL as meta, 'chest' as source, chest_number");
@@ -127,29 +168,33 @@ class TreasureChestService
             });
     }
 
-    public function claim(User $user, int $number): TreasureChestClaim
+    public function claim(User $user, int $number, ?int $expectedRound = null): TreasureChestClaim
     {
         $prize = app(TreasureChestSettings::class)->rules()['prizes'][$number] ?? null;
         if (! $prize) {
             throw new RuntimeException(__('treasure_chest.invalid_chest'));
         }
 
-        return DB::transaction(function () use ($user, $number, $prize): TreasureChestClaim {
+        return DB::transaction(function () use ($user, $number, $prize, $expectedRound): TreasureChestClaim {
             $user = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $existing = TreasureChestClaim::query()->where('user_id', $user->id)->where('chest_number', $number)->first();
+            $schedule = $this->schedule(lock: true);
+            $round = (int) $schedule[self::SETTING_ROUND];
+            if ($expectedRound !== null && $expectedRound !== $round) {
+                throw new RuntimeException(__('treasure_chest.round_changed'));
+            }
+            $identity = ['user_id' => $user->id, 'round_number' => $round, 'chest_number' => $number];
+            $existing = TreasureChestClaim::query()->where($identity)->first();
             if ($existing) {
                 return $existing;
             }
-            $status = $this->activityStatus();
+            $status = $this->activityStatus($schedule);
             if ($status !== 'active') {
                 throw new RuntimeException(__('treasure_chest.'.$status));
             }
-            if ($this->totalKeys($user) < $prize['threshold']) {
+            if ($this->totalKeys($user, $round) < $prize['threshold']) {
                 throw new RuntimeException(__('treasure_chest.not_enough_keys'));
             }
-            $claim = TreasureChestClaim::query()->create([
-                'user_id' => $user->id, 'chest_number' => $number, ...$prize,
-            ]);
+            $claim = TreasureChestClaim::query()->create($identity + $prize);
             if ($claim->amount > 0) {
                 $this->walletService->credit(
                     user: $user, walletType: Wallet::TYPE_WITHDRAWABLE, transactionType: 'treasure_chest',
@@ -169,9 +214,11 @@ class TreasureChestService
 
     public function activity(User $user): array
     {
-        $claims = TreasureChestClaim::query()->where('user_id', $user->id)->orderBy('chest_number')->get();
-        $keys = $this->totalKeys($user);
-        $status = $this->activityStatus();
+        $schedule = $this->schedule();
+        $round = (int) $schedule[self::SETTING_ROUND];
+        $claims = TreasureChestClaim::query()->where('user_id', $user->id)->where('round_number', $round)->orderBy('chest_number')->get();
+        $keys = $this->totalKeys($user, $round);
+        $status = $this->activityStatus($schedule);
         $enabled = $status === 'active';
         $chests = [];
         $rules = app(TreasureChestSettings::class)->rules();
@@ -188,10 +235,11 @@ class TreasureChestService
         }
 
         return [
+            'round_number' => $round,
             'enabled' => $enabled, 'total_keys' => $keys, 'chests' => $chests,
             'status' => $status, 'status_message' => $enabled ? null : __('treasure_chest.'.$status),
-            'starts_at' => Setting::getValue(self::SETTING_START),
-            'ends_at' => Setting::getValue(self::SETTING_END), 'timezone' => config('app.timezone'),
+            'starts_at' => $schedule[self::SETTING_START] ?? null,
+            'ends_at' => $schedule[self::SETTING_END] ?? null, 'timezone' => config('app.timezone'),
             'products' => $rules['products'],
             'show_rewards' => Setting::bool(TreasureChestSettings::SHOW_REWARDS),
             'invite_url' => url('/register?ref='.$user->referral_code),

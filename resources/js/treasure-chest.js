@@ -168,7 +168,7 @@ if (root) {
                     'Content-Type': 'application/json', 'Accept': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                 },
-                body: JSON.stringify({ chest_number: Number(button.dataset.claim) }),
+                body: JSON.stringify({ chest_number: Number(button.dataset.claim), round_number: activity.round_number }),
             });
             const result = await response.json().catch(() => null);
             if (!response.ok || !result?.success) throw new Error(result?.message || config.labels.retry);
