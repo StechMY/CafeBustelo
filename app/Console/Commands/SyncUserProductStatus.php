@@ -9,54 +9,32 @@ use Illuminate\Support\Facades\DB;
 
 class SyncUserProductStatus extends Command
 {
-    protected $signature = 'products:sync-status';
+    protected $signature = 'products:sync-status {--handover-only : Only process elapsed 24-hour handover windows}';
 
     protected $description = 'Expire completed products and mark missed daily income days.';
 
     public function handle(): int
     {
         $now = now();
+        $handoverOnly = $this->option('handover-only');
 
         UserProduct::query()
             ->where('status', 'active')
             ->whereHas('user', fn ($user) => $user->whereNull('team_paused_at'))
-            ->where('expires_at', '<=', $now)
-            ->chunkById(500, function ($products) use ($now): void {
-                foreach ($products as $product) {
-                    DB::transaction(function () use ($product, $now): void {
-                        if ($product->user()->lockForUpdate()->value('team_paused_at')) {
-                            return;
-                        }
-
-                        $locked = UserProduct::query()
-                            ->whereKey($product->id)
-                            ->lockForUpdate()
-                            ->first();
-
-                        if (! $locked || $locked->status !== 'active') {
-                            return;
-                        }
-
-                        if ($locked->effectiveExpiresAt()->gt($now)) {
-                            return;
-                        }
-
-                        $locked->forceFill([
-                            'status' => 'expired',
-                        ])->save();
-
-                        $this->deactivateUserIfNoActiveProducts($locked->user_id);
+            ->where(function ($query) use ($now, $handoverOnly) {
+                $query->where('handover_claim_window', true)
+                    ->where('next_claim_at', '<=', $now->copy()->subHours(24));
+                if (! $handoverOnly) {
+                    $query->orWhere(function ($ordinary) use ($now) {
+                        $ordinary->where('handover_claim_window', false)
+                            ->where(fn ($due) => $due->where('expires_at', '<=', $now)
+                                ->orWhere('next_claim_at', '<', $now->copy()->startOfDay()));
                     });
                 }
-            });
-
-        UserProduct::query()
-            ->where('status', 'active')
-            ->whereHas('user', fn ($user) => $user->whereNull('team_paused_at'))
-            ->where('next_claim_at', '<', $now->copy()->startOfDay())
-            ->chunkById(500, function ($products): void {
+            })
+            ->chunkById(500, function ($products) use ($now, $handoverOnly): void {
                 foreach ($products as $product) {
-                    DB::transaction(function () use ($product): void {
+                    DB::transaction(function () use ($product, $now, $handoverOnly): void {
                         if ($product->user()->lockForUpdate()->value('team_paused_at')) {
                             return;
                         }
@@ -66,24 +44,19 @@ class SyncUserProductStatus extends Command
                             ->lockForUpdate()
                             ->first();
 
-                        if (! $locked || $locked->status !== 'active' || $locked->isHourlyClaimProduct()) {
+                        if (! $locked || ! $locked->isActive() || ($handoverOnly && ! $locked->handover_claim_window)) {
                             return;
                         }
 
-                        while (
-                            $locked->next_claim_at
-                            && $locked->next_claim_at->lt(now()->startOfDay())
-                            && ($locked->claimed_days + $locked->missed_days) < $locked->duration_days_snapshot
-                        ) {
-                            $locked->missed_days++;
-                            $locked->next_claim_at = $locked->next_claim_at->copy()->addDay();
-                        }
-
-                        if (($locked->claimed_days + $locked->missed_days) >= $locked->duration_days_snapshot) {
+                        if (! $locked->handover_claim_window && $locked->effectiveExpiresAt()->lte($now)) {
                             $locked->status = 'expired';
+                        } elseif (! $locked->isHourlyClaimProduct()) {
+                            $locked->advanceMissedDailyClaims($now);
                         }
 
-                        $locked->save();
+                        if ($locked->isDirty()) {
+                            $locked->save();
+                        }
 
                         if ($locked->status === 'expired') {
                             $this->deactivateUserIfNoActiveProducts($locked->user_id);

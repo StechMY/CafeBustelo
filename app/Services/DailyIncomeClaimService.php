@@ -23,7 +23,7 @@ class DailyIncomeClaimService
         UserProduct $userProduct,
         string $source = 'manual_claim',
     ): DailyIncomeClaim {
-        return DB::transaction(function () use ($user, $userProduct, $source): DailyIncomeClaim {
+        $result = DB::transaction(function () use ($user, $userProduct, $source): ?DailyIncomeClaim {
             $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($user->team_paused_at) {
                 throw new RuntimeException(__('transfer.contact'));
@@ -47,6 +47,17 @@ class DailyIncomeClaimService
             $totalClaims = $lockedUserProduct->effectiveTotalClaims();
             $claimIntervalHours = $lockedUserProduct->effectiveClaimIntervalHours();
 
+            if ($lockedUserProduct->handover_claim_window) {
+                $lockedUserProduct->advanceMissedDailyClaims($now);
+                if (! $lockedUserProduct->isActive()) {
+                    $lockedUserProduct->save();
+                    $this->deactivateUserIfNoActiveProducts($user);
+
+                    // Commit the expired final window before reporting the failed claim.
+                    return null;
+                }
+            }
+
             if ($now->greaterThanOrEqualTo($lockedUserProduct->effectiveExpiresAt())) {
                 $lockedUserProduct->forceFill([
                     'status' => 'expired',
@@ -68,6 +79,7 @@ class DailyIncomeClaimService
 
             if (
                 $source !== 'svip_auto_claim'
+                && ! $lockedUserProduct->handover_claim_window
                 && $claimIntervalHours >= 24
                 && $this->claimWindowExpired($lockedUserProduct->next_claim_at, $now)
             ) {
@@ -163,6 +175,8 @@ class DailyIncomeClaimService
 
             return $claim;
         });
+
+        return $result ?? throw new RuntimeException(__('daily_income.product_expired'));
     }
 
     private function claimWindowExpired(Carbon $claimableAt, Carbon $now): bool

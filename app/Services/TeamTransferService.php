@@ -193,7 +193,17 @@ class TeamTransferService
             $seconds = max(0, $now->timestamp - $start->timestamp);
             foreach ($member->activeProducts()->lockForUpdate()->get() as $product) {
                 $expiry = $product->effectiveExpiresAt();
-                if ($expiry->lte($start)) {
+                if ($expiry->lte($start) || $product->purchased_at->gt($start)) {
+                    continue;
+                }
+                if ($product->effectiveClaimIntervalHours() === 24) {
+                    // Only close periods that had already ended before the pause.
+                    $product->advanceMissedDailyClaims($start);
+                    $product->next_claim_at = $product->next_claim_at?->copy()->addSeconds($seconds);
+                    $product->expires_at = $expiry->addSeconds($seconds);
+                    $product->startHandoverClaimWindow($now);
+                    $product->save();
+
                     continue;
                 }
                 $next = $product->next_claim_at?->copy()->addSeconds($seconds);

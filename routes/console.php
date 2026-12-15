@@ -15,6 +15,11 @@ Schedule::command('products:sync-status')
     ->dailyAt('00:01')
     ->withoutOverlapping();
 
+Schedule::command('products:sync-status --handover-only')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->runInBackground();
+
 Schedule::command('svip:auto-claim-daily-income')
     ->everyFiveMinutes()
     ->withoutOverlapping()

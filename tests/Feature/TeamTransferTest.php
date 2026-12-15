@@ -25,6 +25,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
@@ -175,6 +176,8 @@ class TeamTransferTest extends TestCase
         $this->assertSame(0, $daily->fresh()->missed_days);
         $this->assertSame('active', $svip->fresh()->status);
         $this->service->restore($this->first, $user);
+        $this->assertTrue($daily->fresh()->next_claim_at->equalTo(now()));
+        $this->assertFalse($hourly->fresh()->handover_claim_window);
         $this->assertTrue($hourly->fresh()->next_claim_at->equalTo(now()->addHour()));
         $this->assertTrue($hourly->fresh()->expires_at->equalTo($hourly->expires_at->copy()->addHours(128)));
         $this->assertTrue($svip->fresh()->expires_at->equalTo(now()->addDay()));
@@ -184,6 +187,168 @@ class TeamTransferTest extends TestCase
         $this->assertSame(0, $daily->fresh()->missed_days);
         $this->expectException(AuthorizationException::class);
         $this->service->restore($this->first, $user);
+    }
+
+    public function test_handover_keeps_late_evening_slot_open_across_midnight_without_moving_the_next_slot(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 15:36:50'));
+        $user = $this->member($this->source->managedUser);
+        $daily = $this->product($user);
+        $daily->update([
+            'purchased_at' => '2026-12-08 11:47:57', 'next_claim_at' => '2026-12-15 11:47:57',
+            'claimed_days' => 6, 'total_claims_snapshot' => 31, 'duration_days_snapshot' => 31,
+            'expires_at' => '2027-01-08 23:59:59',
+        ]);
+        $this->transfer();
+        $this->travelTo(Carbon::parse('2026-12-15 03:44:16'));
+        $this->service->restore($this->first, $user);
+        $this->assertSame('2026-12-15 23:55:23', $daily->fresh()->next_claim_at->toDateTimeString());
+        $this->assertSame('2027-01-09 23:55:23', $daily->fresh()->expires_at->toDateTimeString());
+
+        $this->travelTo(Carbon::parse('2026-12-16 00:01:03'));
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $this->assertSame(0, $daily->fresh()->missed_days);
+        $service = app(DailyIncomeClaimService::class);
+        $this->travelTo(Carbon::parse('2026-12-16 23:55:22'));
+        $claim = $service->claim($user, $daily);
+        $this->assertSame(7, $claim->claim_day_no);
+        $this->assertSame('2026-12-15 23:55:23', $claim->claimable_at->toDateTimeString());
+        try {
+            $service->claim($user, $daily);
+            $this->fail('Claimed twice in one window');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(__('daily_income.not_claimable_yet'), $e->getMessage());
+        }
+        $this->travel(1)->second();
+        $this->assertSame(8, $service->claim($user, $daily)->claim_day_no);
+        $this->assertDatabaseCount('wallet_transactions', 2);
+        $this->assertSame('2026-12-17 23:55:23', $daily->fresh()->next_claim_at->toDateTimeString());
+    }
+
+    public function test_handover_skips_only_fully_elapsed_slots_even_without_scheduler_and_expires_after_last(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 18:10:10'));
+        $user = $this->member($this->source->managedUser);
+        $manual = $this->product($user);
+        $auto = $this->product($user);
+        $this->transfer();
+        $this->service->restore($this->first, $user);
+        $this->travel(48)->hours();
+        $service = app(DailyIncomeClaimService::class);
+        $this->assertSame(3, $service->claim($user, $manual)->claim_day_no);
+        $this->assertSame(3, $service->claim($user, $auto, 'svip_auto_claim')->claim_day_no);
+        $this->assertSame(2, $auto->fresh()->missed_days);
+
+        $this->travel(48)->hours();
+        try {
+            $service->claim($user, $manual);
+            $this->fail('Last window already closed');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(__('daily_income.product_expired'), $e->getMessage());
+        }
+        $this->assertSame('expired', $manual->fresh()->status);
+        $this->artisan('products:sync-status --handover-only')->assertSuccessful();
+        $this->assertSame('expired', $auto->fresh()->status);
+        $this->assertSame(3, $auto->fresh()->missed_days);
+        $this->assertNull($auto->fresh()->next_claim_at);
+        $this->assertSame('inactive', $user->fresh()->status);
+        $this->assertDatabaseCount('wallet_transactions', 2);
+    }
+
+    public function test_handover_pausing_again_preserves_an_open_slot_but_not_an_earlier_missed_one(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 18:00:00'));
+        $user = $this->member($this->source->managedUser);
+        $daily = $this->product($user);
+        $this->transfer();
+        $this->service->restore($this->first, $user);
+        $this->travel(32)->hours();
+        $targets = [$this->second->id];
+        $preview = $this->service->preview($this->owner, $this->first, $targets);
+        $this->service->execute($this->owner, $this->first, $targets, $preview['signature']);
+        $this->travel(3)->days();
+        $this->artisan('products:sync-status --handover-only')->assertSuccessful();
+        $this->assertSame(0, $daily->fresh()->missed_days);
+        $this->service->restore($this->second, $user);
+        $this->assertSame(1, $daily->fresh()->missed_days);
+        $this->assertTrue($daily->fresh()->next_claim_at->equalTo(now()));
+        $this->travel(23)->hours();
+        $this->assertSame(2, app(DailyIncomeClaimService::class)->claim($user, $daily)->claim_day_no);
+    }
+
+    public function test_handover_backfill_reopens_only_an_unpaid_still_open_midnight_skip_and_runs_once(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 15:36:50'));
+        $user = $this->member($this->source->managedUser);
+        $last = $this->product($user);
+        $last->update([
+            'purchased_at' => '2026-12-10 15:30:41', 'claimed_days' => 3, 'next_claim_at' => '2026-12-14 15:30:41',
+            'expires_at' => '2026-12-14 23:59:59',
+        ]);
+        $this->transfer();
+        $this->travelTo(Carbon::parse('2026-12-14 15:48:07'));
+        $this->service->restore($this->first, $user);
+
+        // Recreate the legacy sync after the last available slot was cut short at midnight.
+        $this->travelTo(Carbon::parse('2026-12-15 00:01:03'));
+        $last->refresh()->forceFill([
+            'handover_claim_window' => false, 'next_claim_at' => '2026-12-15 15:41:58',
+            'expires_at' => '2026-12-15 00:11:16', 'missed_days' => 1, 'status' => 'expired',
+        ])->save();
+        $user->refresh()->update(['status' => 'inactive']);
+        $this->travelTo(Carbon::parse('2026-12-15 09:30:00'));
+        $migration = require database_path('migrations/2026_12_15_000002_backfill_handover_claim_windows.php');
+        $migration->up();
+        $migration->up();
+        $this->assertSame('active', $user->fresh()->status);
+        $this->assertSame(0, $last->fresh()->missed_days);
+        $this->assertSame('2026-12-14 15:48:07', $last->fresh()->next_claim_at->toDateTimeString());
+        $this->assertSame('2026-12-15 15:48:07', $last->fresh()->expires_at->toDateTimeString());
+        $this->assertDatabaseCount('wallet_transactions', 0);
+        $this->travelTo(Carbon::parse('2026-12-15 15:48:06'));
+        $this->assertSame(4, app(DailyIncomeClaimService::class)->claim($user, $last)->claim_day_no);
+        $migration->up();
+        $this->assertSame('expired', $last->fresh()->status);
+        $this->assertDatabaseCount('wallet_transactions', 1);
+    }
+
+    public function test_handover_backfill_excludes_later_purchases_inherited_members_and_paid_periods(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 16:00:00'));
+        $user = $this->member($this->source->managedUser);
+        $paid = $this->product($user);
+        $paid->update(['missed_days' => 1]);
+        $unpaid = $this->product($user);
+        $hourly = $this->product($user, 5);
+        $this->transfer();
+        $this->travel(1)->hour();
+        $this->service->restore($this->first, $user);
+        $inherited = $this->member($user);
+        TeamTransferService::inheritAssignment($inherited, $user);
+        $other = $this->product($inherited);
+        $this->travelTo(Carbon::parse('2026-12-15 00:01:03'));
+        app(DailyIncomeClaimService::class)->claim($user, $paid);
+        $paid->refresh()->forceFill(['handover_claim_window' => false])->save();
+        $unpaid->refresh()->forceFill(['handover_claim_window' => false, 'missed_days' => 1, 'next_claim_at' => '2026-12-15 17:00:00'])->save();
+        $new = $this->product($user);
+        $new->update(['purchased_at' => now(), 'next_claim_at' => now()->addDay()]);
+        $this->travel(8)->hours();
+        $migration = require database_path('migrations/2026_12_15_000002_backfill_handover_claim_windows.php');
+        $migration->up();
+        $this->assertTrue($paid->fresh()->handover_claim_window);
+        $this->assertSame(1, $paid->fresh()->missed_days);
+        $this->assertSame('2026-12-15 17:00:00', $paid->fresh()->next_claim_at->toDateTimeString());
+        $this->assertSame(0, $unpaid->fresh()->missed_days);
+        $this->assertSame('2026-12-14 17:00:00', $unpaid->fresh()->next_claim_at->toDateTimeString());
+        foreach ([$new, $other, $hourly] as $product) {
+            $this->assertFalse($product->fresh()->handover_claim_window);
+        }
+        $this->artisan('products:sync-status --handover-only')->assertSuccessful();
+        $this->assertSame(0, $other->fresh()->missed_days);
+        $this->artisan('products:sync-status')->assertSuccessful();
+        $this->assertSame(1, $other->fresh()->missed_days);
+        $this->assertSame(0, $unpaid->fresh()->missed_days);
+        $this->assertDatabaseCount('wallet_transactions', 1);
     }
 
     public function test_only_verified_credentials_receive_contact_details_and_existing_sessions_are_blocked(): void
