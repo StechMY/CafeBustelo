@@ -1,6 +1,14 @@
 <?php
 
 return [
+    'issuance_records' => 'Lịch sử cấp chìa khóa',
+    'issuance_details' => 'Chi tiết cấp chìa khóa cho :username',
+    'issuance_help' => 'Mỗi dòng là một thành viên trong một đợt. Tổng số chìa khóa theo bộ lọc. Chọn tên đăng nhập để xem chi tiết. Đơn cũ chưa được đánh dấu nên không thể phân biệt cấp ngay và cấp bù.',
+    'issuance_detail_help' => 'Giờ theo múi giờ :timezone. Thời gian mua lấy từ đơn hàng, thời gian cấp là lúc nhận chìa khóa. Có thể tìm theo tên đăng nhập của người mua được mời.',
+    'backfill_keys' => 'Chìa khóa cấp bù',
+    'live_keys' => 'Cấp ngay khi mua',
+    'invited_buyer' => 'Người mua được mời',
+    'issued_at' => 'Thời gian cấp',
     'key_history' => 'Lịch sử nhận chìa khóa',
     'history_hint' => 'Xem chìa khóa trong đợt này từ giao dịch mua, phần thưởng rương và quản trị viên.',
     'history_purchase' => 'Thành viên được mời trực tiếp mua hàng',

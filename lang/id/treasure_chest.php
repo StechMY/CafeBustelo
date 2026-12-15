@@ -1,6 +1,14 @@
 <?php
 
 return [
+    'issuance_records' => 'Riwayat pemberian kunci',
+    'issuance_details' => 'Rincian kunci untuk :username',
+    'issuance_help' => 'Satu baris per anggota dan periode. Jumlah kunci mengikuti filter. Pilih nama pengguna untuk melihat rincian. Pemberian dari pesanan lama belum ditandai sehingga pemberian langsung dan susulan tidak dapat dibedakan.',
+    'issuance_detail_help' => 'Zona waktu :timezone. Waktu pembelian berasal dari pesanan dan waktu pemberian menunjukkan kapan kunci diterima. Cari nama pengguna pembeli yang diundang.',
+    'backfill_keys' => 'Kunci susulan',
+    'live_keys' => 'Langsung saat pembelian',
+    'invited_buyer' => 'Pembeli yang diundang',
+    'issued_at' => 'Waktu pemberian',
     'key_history' => 'Riwayat kunci',
     'history_hint' => 'Lihat kunci periode ini dari pembelian, hadiah peti, dan penambahan admin.',
     'history_purchase' => 'Pembelian anggota undangan langsung',

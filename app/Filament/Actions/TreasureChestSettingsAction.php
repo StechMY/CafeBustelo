@@ -3,6 +3,7 @@
 namespace App\Filament\Actions;
 
 use App\Filament\Pages\TreasureChestConfiguration;
+use App\Filament\Pages\TreasureKeyIssuanceRecords;
 use App\Filament\Resources\TreasureChestClaims\TreasureChestClaimResource;
 use App\Models\Setting;
 use App\Services\TreasureChestService;
@@ -46,6 +47,8 @@ class TreasureChestSettingsAction extends Action
             ->extraModalFooterActions([
                 Action::make('configureTreasureChests')->label(__('treasure_chest.configuration'))
                     ->url(fn (): string => TreasureChestConfiguration::getUrl())->color('gray'),
+                Action::make('keyIssuanceRecords')->label(__('treasure_chest.issuance_records'))
+                    ->url(fn (): string => TreasureKeyIssuanceRecords::getUrl())->color('gray'),
             ])
             ->action(function (array $data): void {
                 DB::transaction(function () use ($data): void {

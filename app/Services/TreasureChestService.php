@@ -76,7 +76,7 @@ class TreasureChestService
                         continue;
                     }
                     $entries[] = [
-                        'round_number' => $round, 'user_product_id' => $purchase->id,
+                        'round_number' => $round, 'user_product_id' => $purchase->id, 'is_backfill' => true,
                         'user_id' => $purchase->referrer_id, 'invited_user_id' => $purchase->user_id,
                         'keys' => $keys, 'created_at' => $now, 'updated_at' => $now,
                     ];
@@ -161,7 +161,7 @@ class TreasureChestService
                 return;
             }
             TreasureKeyEntry::query()->firstOrCreate(['user_product_id' => $purchase->id], [
-                'round_number' => $schedule[self::SETTING_ROUND],
+                'round_number' => $schedule[self::SETTING_ROUND], 'is_backfill' => false,
                 'user_id' => $referrer->id, 'invited_user_id' => $buyer->id, 'keys' => $keys,
             ]);
         }, 3);

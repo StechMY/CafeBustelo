@@ -1,6 +1,14 @@
 <?php
 
 return [
+    'issuance_records' => '宝箱钥匙发放记录',
+    'issuance_details' => ':username 的钥匙发放明细',
+    'issuance_help' => '每人每期一行，显示筛选范围内的钥匙数量。点击用户名查看明细。旧版购买记录无法区分正常发放和补发，单列为「历史未标记」。',
+    'issuance_detail_help' => '按 :timezone 时区显示。购买时间取自原订单，发放时间为钥匙入账时间。可搜索直属下线用户名。',
+    'backfill_keys' => '补发钥匙',
+    'live_keys' => '购买即时发放',
+    'invited_buyer' => '购买下线',
+    'issued_at' => '发放时间',
     'key_history' => '钥匙获取记录',
     'history_hint' => '查看本期购买奖励、宝箱赠送和后台添加的每一笔钥匙。',
     'history_purchase' => '直属会员购买',

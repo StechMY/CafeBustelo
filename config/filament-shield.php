@@ -236,6 +236,7 @@ return [
         'exclude' => [
             Dashboard::class,
             \App\Filament\Pages\RedPacketIssuanceRecords::class,
+            \App\Filament\Pages\TreasureKeyIssuanceRecords::class,
         ],
     ],
 

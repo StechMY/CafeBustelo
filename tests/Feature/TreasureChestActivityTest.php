@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\TreasureChestConfiguration;
+use App\Filament\Pages\TreasureKeyIssuanceRecords;
 use App\Filament\Resources\TreasureChestClaims\Pages\ManageTreasureChestClaims;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\AdminUser;
@@ -567,6 +568,65 @@ class TreasureChestActivityTest extends TestCase
             'starts_at' => '2026-11-01 00:00:00', 'ends_at' => '2026-11-01 11:59:59',
         ])->assertHasActionErrors(['ends_at']);
         $this->assertSame(1, TreasureChestService::currentRound());
+    }
+
+    public function test_key_issuance_report_separates_rounds_and_links_to_filtered_purchase_snapshots(): void
+    {
+        $timezone = date_default_timezone_get();
+        date_default_timezone_set(config('app.timezone'));
+        $this->beforeApplicationDestroyed(fn () => date_default_timezone_set($timezone));
+        $this->keyAdmin();
+        $owner = $this->user(['username' => 'key-owner']);
+        $other = $this->user(['username' => 'another-member']);
+        $buyer = $this->user(['referrer_id' => $owner->id, 'username' => 'invited-buyer']);
+        $this->keys($owner, 9);
+        $this->keys($other, 2);
+        $this->fund($buyer);
+        $product = $this->product('W2', 1950000);
+        $product->update(['name' => 'Original product']);
+        $order = app(ProductPurchaseService::class)->purchase($buyer, $product);
+        $order->update(['purchased_at' => '2026-11-01 08:25:31']);
+        app(TreasureChestService::class)->startNewRound(1, '2026-11-01 00:00:00', null);
+        $order->delete();
+        $product->update(['name' => 'Renamed product']);
+        app(ProductPurchaseService::class)->purchase($buyer, $product);
+        TreasureKeyEntry::create(['user_id' => $owner->id, 'round_number' => 2, 'keys' => 3, 'remarks' => 'Manual']);
+        TreasureKeyEntry::create(['user_id' => $owner->id, 'round_number' => 2, 'keys' => 5, 'invited_user_id' => $buyer->id]);
+        app(TreasureChestService::class)->claim($owner, 4);
+        app(TreasureChestService::class)->claim($owner, 1);
+
+        $page = Livewire::test(TreasureKeyIssuanceRecords::class)->assertOk()->assertCountTableRecords(3)
+            ->searchTable('key-owner')->assertCountTableRecords(2)->filterTable('round_number', 2)->assertCountTableRecords(1);
+        $row = $page->instance()->getTableRecords()->getCollection()->sole();
+        foreach (['total_keys' => 14, 'backfill_keys' => 2, 'live_keys' => 2, 'manual_keys' => 3, 'chest_keys' => 2, 'legacy_keys' => 5] as $field => $count) {
+            $this->assertEquals($count, $row->$field, $field);
+        }
+        $url = TreasureKeyIssuanceRecords::getUrl(['recipient' => $owner->id, 'round' => 2, 'source' => 'backfill']);
+        $page->filterTable('source', 'backfill')->assertSeeHtml($url);
+        $this->assertEquals(2, $page->instance()->getTableRecords()->first()->total_keys);
+        $this->get($url)->assertOk()->assertSee('invited-buyer')->assertSee('W2 · Original product')
+            ->assertSee('2026-11-01 08:25:31')->assertSee('2026-11-01 12:00:00')->assertDontSee('Renamed product');
+        Livewire::withQueryParams(['recipient' => $owner->id, 'round' => 2])
+            ->test(TreasureKeyIssuanceRecords::class)->assertCountTableRecords(5)->assertSee('Renamed product')
+            ->searchTable('invited-buyer')->assertCountTableRecords(3);
+    }
+
+    public function test_key_issuance_report_restricts_both_summary_and_direct_detail_links(): void
+    {
+        $admin = $this->keyAdmin();
+        $root = $this->user();
+        $own = $this->user(['referrer_id' => $root->id]);
+        $other = $this->user();
+        $this->keys($own, 1);
+        $this->keys($other, 2);
+        $admin->update(['managed_user_id' => $root->id]);
+        $admin->assignRole(Role::findOrCreate('Support', 'admin'));
+        Livewire::test(TreasureKeyIssuanceRecords::class)->assertCountTableRecords(1)
+            ->assertSee($own->username)->assertDontSee($other->username);
+        $this->get(TreasureKeyIssuanceRecords::getUrl(['recipient' => $other->id]))->assertNotFound();
+        $admin->revokePermissionTo('Manage:TreasureChest');
+        $this->get(TreasureKeyIssuanceRecords::getUrl())->assertForbidden();
+        $this->get(TreasureKeyIssuanceRecords::getUrl(['recipient' => $own->id]))->assertForbidden();
     }
 
     public function test_new_round_validates_schedule_and_rejects_stale_confirmations_and_manual_keys(): void

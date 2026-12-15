@@ -1,6 +1,14 @@
 <?php
 
 return [
+    'issuance_records' => 'Treasure key issuance',
+    'issuance_details' => 'Key grants for :username',
+    'issuance_help' => 'One row per member and round. Totals reflect the filters. Select a username for details. Older purchase grants are unmarked because regular grants and backfills cannot be distinguished.',
+    'issuance_detail_help' => 'Times use :timezone. Purchase time comes from the order, while issuance time shows when keys were credited. Search by invited buyer username.',
+    'backfill_keys' => 'Backfilled keys',
+    'live_keys' => 'Live purchase keys',
+    'invited_buyer' => 'Invited buyer',
+    'issued_at' => 'Issued at',
     'key_history' => 'Key history',
     'history_hint' => 'Keys earned this round from purchases, chest rewards and manual additions.',
     'history_purchase' => 'Invited member purchase',
