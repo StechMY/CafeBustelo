@@ -185,6 +185,7 @@ class ProductForm
                                     ->prefix(config('app.currency'))
                                     ->required()
                                     ->numeric()
+                                    ->rule('decimal:0,2')
                                     ->minValue(0.01)
                                     ->step('0.01'),
 

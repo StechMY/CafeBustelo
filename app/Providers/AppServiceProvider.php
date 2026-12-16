@@ -3,9 +3,11 @@
 namespace App\Providers;
 
 use App\Models\DashboardApiClient;
+use App\Support\AdminActivityRecorder;
 use BezhanSalleh\LanguageSwitch\LanguageSwitch;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -25,6 +27,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen(['eloquent.created: *', 'eloquent.updated: *', 'eloquent.deleted: *'], AdminActivityRecorder::class);
+
         RateLimiter::for('otp-send', function (Request $request): array {
             $limits = [Limit::perMinute(3)->by('otp-ip:'.$request->ip())];
 

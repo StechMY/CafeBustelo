@@ -235,6 +235,7 @@ return [
         'prefix' => 'view',
         'exclude' => [
             Dashboard::class,
+            \App\Filament\Pages\AdminActivityLogs::class,
             \App\Filament\Pages\RedPacketIssuanceRecords::class,
             \App\Filament\Pages\TreasureKeyIssuanceRecords::class,
         ],
@@ -272,6 +273,7 @@ return [
     */
 
     'custom_permissions' => [
+        'View:AdminActivityLog' => 'View Admin Activity Logs',
         'Execute:TeamTransfer' => 'Transfer Entire Support Team',
         'AssignSupport:TeamTransfer' => 'Assign Support To Unassigned Members',
         'RestoreLogin:TeamTransfer' => 'Restore Login For Assigned Members',
