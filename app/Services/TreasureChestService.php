@@ -23,6 +23,7 @@ class TreasureChestService
     public const SETTING_START = 'treasure_chest_starts_at';
     public const SETTING_END = 'treasure_chest_ends_at';
     private const SETTING_ROUND = 'treasure_chest_round';
+    private const SETTING_PAUSES = 'treasure_chest_pauses';
 
     public function __construct(private readonly WalletService $walletService)
     {
@@ -32,6 +33,12 @@ class TreasureChestService
     {
         return (int) Setting::query()->where('key', self::SETTING_ROUND)
             ->when($lock, fn ($query) => $query->sharedLock())->firstOrFail()->value;
+    }
+
+    /** Serialize rule and schedule changes with live grants before reading any purchase snapshots. */
+    public static function lockRound(): int
+    {
+        return (int) Setting::query()->where('key', self::SETTING_ROUND)->lockForUpdate()->firstOrFail()->value;
     }
 
     /** @return array{orders: int, keys: int}|null Null means another admin already changed the round. */
@@ -49,6 +56,7 @@ class TreasureChestService
             Setting::setValue(self::SETTING_START, $start ?: $now);
             Setting::setValue(self::SETTING_END, $end ?? '');
             Setting::setValue(self::SETTING_ENABLED, true);
+            Setting::setValue(self::SETTING_PAUSES, '[]');
 
             return $start && $start <= $now
                 ? $this->backfillPurchaseKeys($expectedRound + 1, $start, $now)
@@ -56,35 +64,93 @@ class TreasureChestService
         }, 3);
     }
 
-    private function backfillPurchaseKeys(int $round, string $start, string $now): array
+    public function saveSchedule(array $data): array
+    {
+        return DB::transaction(function () use ($data): array {
+            $round = self::lockRound();
+            $enabled = (bool) $data['enabled'];
+            $previous = $this->schedule();
+            $wasEnabled = filter_var($previous[self::SETTING_ENABLED] ?? false, FILTER_VALIDATE_BOOLEAN);
+            if ($enabled !== $wasEnabled) {
+                $pauses = $this->pauses();
+                $now = now(config('app.timezone'))->toDateTimeString();
+                if (! $enabled) {
+                    $pauses[] = [$now, null];
+                } elseif ($pauses && $pauses[array_key_last($pauses)][1] === null) {
+                    $pauses[array_key_last($pauses)][1] = $now;
+                }
+                Setting::setValue(self::SETTING_PAUSES, json_encode($pauses, JSON_THROW_ON_ERROR));
+            }
+            Setting::setValue(self::SETTING_START, $data['starts_at']);
+            Setting::setValue(self::SETTING_END, $data['ends_at'] ?? '');
+            Setting::setValue(self::SETTING_ENABLED, $enabled);
+            Setting::setValue(TreasureChestSettings::SHOW_REWARDS, (bool) ($data['show_rewards'] ?? false));
+
+            return $enabled && (! $wasEnabled || $data['starts_at'] < ($previous[self::SETTING_START] ?? ''))
+                ? $this->backfillCurrentRound($round)
+                : ['orders' => 0, 'keys' => 0];
+        }, 3);
+    }
+
+    private function pauses(): array
+    {
+        return json_decode(Setting::getValue(self::SETTING_PAUSES, '[]'), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /** @return array{orders: int, keys: int}|null */
+    public function backfillCurrentRound(int $expectedRound, bool $dryRun = false): ?array
+    {
+        return DB::transaction(function () use ($expectedRound, $dryRun): ?array {
+            if (self::lockRound() !== $expectedRound) {
+                return null;
+            }
+            $schedule = $this->schedule();
+            $now = now(config('app.timezone'));
+            $start = $schedule[self::SETTING_START] ?? null;
+            if (! $start || $this->activityStatus($schedule, $now) !== 'active') {
+                return ['orders' => 0, 'keys' => 0];
+            }
+
+            return $this->backfillPurchaseKeys($expectedRound, $start, $now->toDateTimeString(), $dryRun);
+        }, 3);
+    }
+
+    private function backfillPurchaseKeys(int $round, string $start, string $now, bool $dryRun = false): array
     {
         $rules = app(TreasureChestSettings::class)->rules()['products'];
         $totals = ['orders' => 0, 'keys' => 0];
-        // The round update holds the same lock that live purchase grants read before writing.
-        UserProduct::query()
+        $orders = UserProduct::query()
             ->select(['user_products.id', 'user_products.user_id', 'user_products.meta', 'user_products.product_type_snapshot', 'buyers.referrer_id'])
             ->join('users as buyers', 'buyers.id', '=', 'user_products.user_id')
             ->whereColumn('buyers.referrer_id', '<>', 'buyers.id')
             ->whereBetween('user_products.purchased_at', [$start, $now])
             ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('treasure_key_entries')
                 ->whereColumn('treasure_key_entries.user_product_id', 'user_products.id'))
-            ->chunkById(500, function ($purchases) use ($rules, $round, $now, &$totals): void {
-                $entries = [];
-                foreach ($purchases as $purchase) {
-                    $keys = $this->purchaseKeys($purchase, $rules);
-                    if ($keys === 0) {
-                        continue;
-                    }
-                    $entries[] = [
-                        'round_number' => $round, 'user_product_id' => $purchase->id, 'is_backfill' => true,
-                        'user_id' => $purchase->referrer_id, 'invited_user_id' => $purchase->user_id,
-                        'keys' => $keys, 'created_at' => $now, 'updated_at' => $now,
-                    ];
-                    $totals['orders']++;
-                    $totals['keys'] += $keys;
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('treasure_key_manual_purchases')
+                ->whereColumn('treasure_key_manual_purchases.user_product_id', 'user_products.id'));
+        foreach ($this->pauses() as [$from, $until]) {
+            $orders->where(fn ($query) => $query->where('user_products.purchased_at', '<', $from)
+                ->when($until, fn ($query) => $query->orWhere('user_products.purchased_at', '>=', $until)));
+        }
+        $orders->chunkById(500, function ($purchases) use ($rules, $round, $now, $dryRun, &$totals): void {
+            $entries = [];
+            foreach ($purchases as $purchase) {
+                $keys = $this->purchaseKeys($purchase, $rules);
+                if ($keys === 0) {
+                    continue;
                 }
+                $entries[] = [
+                    'round_number' => $round, 'user_product_id' => $purchase->id, 'is_backfill' => true,
+                    'user_id' => $purchase->referrer_id, 'invited_user_id' => $purchase->user_id,
+                    'keys' => $keys, 'created_at' => $now, 'updated_at' => $now,
+                ];
+                $totals['orders']++;
+                $totals['keys'] += $keys;
+            }
+            if (! $dryRun && $entries) {
                 TreasureKeyEntry::query()->insert($entries);
-            }, 'user_products.id', 'id');
+            }
+        }, 'user_products.id', 'id');
 
         return $totals;
     }
@@ -146,14 +212,13 @@ class TreasureChestService
         if (! $buyer->referrer_id) {
             return;
         }
-        $keys = $this->purchaseKeys($purchase, app(TreasureChestSettings::class)->rules()['products']);
-        if ($keys === 0) {
-            return;
-        }
-
-        DB::transaction(function () use ($buyer, $purchase, $keys): void {
+        DB::transaction(function () use ($buyer, $purchase): void {
             $schedule = $this->schedule(lock: true);
             if ($this->activityStatus($schedule, $purchase->purchased_at) !== 'active') {
+                return;
+            }
+            $keys = $this->purchaseKeys($purchase, app(TreasureChestSettings::class)->rules(lock: true)['products']);
+            if ($keys === 0 || DB::table('treasure_key_manual_purchases')->where('user_product_id', $purchase->id)->exists()) {
                 return;
             }
             $referrer = User::query()->whereKey($buyer->referrer_id)->lockForUpdate()->first();

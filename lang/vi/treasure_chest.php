@@ -29,7 +29,7 @@ return [
     'confirm_reset' => 'Đặt lại chìa khóa và mở đợt mới',
     'round_changed' => 'Đợt sự kiện đã thay đổi. Vui lòng tải lại trang và thử lại.',
     'round_created' => 'Đã tạo đợt rương báu :number',
-    'configuration_help' => 'Thay đổi áp dụng cho đơn mua và lượt nhận tiếp theo. Không bù đơn cũ hay đặt lại rương đã nhận; phần thưởng đã nhận giữ nguyên. Nhập 0 để bỏ loại thưởng; mỗi rương cần ít nhất một phần thưởng.',
+    'configuration_help' => 'Khi lưu thay đổi quy tắc sản phẩm trong đợt đang diễn ra, hệ thống tự động cấp bù chìa khóa cho đơn đủ điều kiện từ đầu đợt. Bỏ qua đơn đã cấp chìa khóa. Rương và thưởng đã nhận giữ nguyên. Nhập 0 để bỏ loại thưởng. Mỗi rương cần ít nhất một phần thưởng.',
     'display_settings' => 'Hiển thị nội dung phần thưởng',
     'show_rewards' => 'Hiển thị phần thưởng trên thẻ rương',
     'show_rewards_help' => 'Tắt để ẩn tiền, chìa khóa thưởng và giảm giá trên thẻ. Mốc chìa khóa vẫn hiện; phần thưởng thực tế hiện sau khi nhận thành công.',
@@ -95,5 +95,5 @@ return [
     'starts_at' => 'Thời gian bắt đầu',
     'ends_at' => 'Thời gian kết thúc (tùy chọn)',
     'no_end' => 'Chưa đặt ngày kết thúc',
-    'admin_help' => 'Múi giờ: :timezone. Tính theo thời gian mua từ lúc bắt đầu đến trước lúc kết thúc khi sự kiện bật, không xét thời gian đăng ký. Tắt sẽ dừng tích và nhận quà; bật lại không đặt lại chìa khóa hoặc rương đã nhận. Không tính lại đơn hàng trước đó.',
+    'admin_help' => 'Múi giờ: :timezone. Tính từ lúc bắt đầu đến trước lúc kết thúc, không xét thời gian đăng ký. Khi bật sự kiện hoặc dời thời gian bắt đầu sớm hơn, hệ thống cấp bù chìa khóa cho đơn đủ điều kiện trong đợt, trừ thời gian tạm dừng. Chìa khóa và rương đã nhận giữ nguyên.',
 ];

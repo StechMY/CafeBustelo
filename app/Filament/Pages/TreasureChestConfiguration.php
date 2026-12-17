@@ -145,7 +145,13 @@ class TreasureChestConfiguration extends Page
     public function save(): void
     {
         abort_unless(static::canAccess(), 403);
-        app(TreasureChestSettings::class)->save($this->form->getState());
-        Notification::make()->title(__('golden_egg.settings_saved'))->success()->send();
+        $backfill = app(TreasureChestSettings::class)->save($this->form->getState(), $this->roundNumber);
+        if ($backfill === null) {
+            Notification::make()->title(__('treasure_chest.round_changed'))->warning()->send();
+
+            return;
+        }
+        Notification::make()->title(__('golden_egg.settings_saved'))
+            ->body(__('treasure_chest.round_backfill', $backfill))->success()->send();
     }
 }

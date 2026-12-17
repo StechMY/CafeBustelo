@@ -23,6 +23,7 @@ use App\Services\Settings\TreasureChestSettings;
 use Filament\Facades\Filament;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 use PDO;
@@ -717,7 +718,7 @@ class TreasureChestActivityTest extends TestCase
         $this->assertDatabaseCount('purchase_coupons', 1);
     }
 
-    public function test_saved_product_rules_apply_to_the_next_purchase_without_restarting_the_round(): void
+    public function test_saved_product_rules_backfill_missing_purchases_and_apply_to_new_ones_without_resetting_the_round(): void
     {
         $this->keyAdmin();
         $this->open();
@@ -742,10 +743,14 @@ class TreasureChestActivityTest extends TestCase
             $products[$code] = $this->product($code, $price, $type);
             $rules['products'][] = compact('code', 'price', 'keys') + ['match_weekend_price' => false];
         }
-        $purchases->purchase($buyer, $products['Y1']);
+        $early = $purchases->purchase($buyer, $products['Y1']);
+        $early->update(['purchased_at' => '2026-11-01 08:00:00']);
         Livewire::test(TreasureChestConfiguration::class)->set('data.products', [])
             ->fillForm($rules)->call('save')->assertHasNoFormErrors();
-        $this->assertSame(1, $chests->totalKeys($owner));
+        $this->assertSame(2, $chests->totalKeys($owner));
+        $this->assertDatabaseHas('treasure_key_entries', [
+            'user_product_id' => $early->id, 'keys' => 1, 'is_backfill' => true,
+        ]);
         $this->assertSame(1, TreasureChestService::currentRound());
         $this->assertEquals($rules['products'], $chests->activity($owner)['products']);
         $this->actingAs($owner, 'web')->get('/treasure-chest')->assertOk()
@@ -757,7 +762,101 @@ class TreasureChestActivityTest extends TestCase
             ]);
         }
         $purchases->purchase($buyer, $old);
-        $this->assertSame(1 + array_sum(array_column($rules['products'], 'keys')), $chests->totalKeys($owner));
+        $this->assertSame(2 + array_sum(array_column($rules['products'], 'keys')), $chests->totalKeys($owner));
+    }
+
+    public function test_second_round_reconciliation_preserves_manual_coverage_and_never_reissues_an_order(): void
+    {
+        $service = app(TreasureChestService::class);
+        $owner = $this->user();
+        $buyer = $this->user(['referrer_id' => $owner->id]);
+        $this->fund($buyer);
+        $product = $this->product('Y2', 1999999);
+        $purchases = app(ProductPurchaseService::class);
+        $before = $purchases->purchase($buyer, $product);
+        $before->update(['purchased_at' => '2026-10-31 23:59:59']);
+        $covered = $purchases->purchase($buyer, $product);
+        $covered->update(['purchased_at' => '2026-11-01 01:00:00']);
+        $early = $purchases->purchase($buyer, $product);
+        $early->update(['purchased_at' => '2026-11-01 02:00:00']);
+        $service->startNewRound(1, '2026-11-01 00:00:00', null);
+        $late = $purchases->purchase($buyer, $product);
+        $late->update(['purchased_at' => '2026-11-01 12:00:00']);
+        $manual = TreasureKeyEntry::query()->create(['round_number' => 2, 'user_id' => $owner->id, 'keys' => 2]);
+        DB::table('treasure_key_manual_purchases')->insert([
+            'treasure_key_entry_id' => $manual->id, 'user_product_id' => $covered->id,
+        ]);
+        $settings = app(TreasureChestSettings::class);
+        $data = $settings->formData();
+        $data['products'] = [['code' => 'Y2', 'price' => 1999999, 'keys' => 2, 'match_weekend_price' => false]];
+        Setting::setValue(TreasureChestSettings::RULES, json_encode($data));
+
+        $this->assertNull($service->backfillCurrentRound(1));
+        $this->assertSame(['orders' => 2, 'keys' => 4], $service->backfillCurrentRound(2, dryRun: true));
+        $this->assertSame(2, $service->totalKeys($owner));
+        $this->assertSame(['orders' => 2, 'keys' => 4], $service->backfillCurrentRound(2));
+        $this->assertSame(['orders' => 0, 'keys' => 0], $service->backfillCurrentRound(2));
+        $data['products'][0]['keys'] = 5;
+        $settings->save($data);
+        foreach ([$covered, $early, $late] as $order) {
+            $service->givePurchaseKeys($buyer, $order);
+        }
+        $this->assertSame(6, $service->totalKeys($owner));
+        $this->assertDatabaseCount('treasure_key_entries', 3);
+        $this->assertDatabaseMissing('treasure_key_entries', ['user_product_id' => $before->id]);
+        $this->assertDatabaseMissing('treasure_key_entries', ['user_product_id' => $covered->id]);
+        $this->assertDatabaseCount('treasure_chest_claims', 0);
+        $this->assertSame(['orders' => 0, 'keys' => 0], $service->startNewRound(2, '2026-11-01 00:00:00', null));
+    }
+
+    public function test_reconciliation_skips_closed_future_ended_and_unbounded_rounds(): void
+    {
+        $owner = $this->user();
+        $buyer = $this->user(['referrer_id' => $owner->id]);
+        $this->fund($buyer);
+        app(ProductPurchaseService::class)->purchase($buyer, $this->product())->update(['purchased_at' => '2026-11-01 10:00:00']);
+        $service = app(TreasureChestService::class);
+        foreach ([
+            [false, '2026-11-01 00:00:00', ''],
+            [true, '', ''],
+            [true, '2026-11-01 12:00:01', ''],
+            [true, '2026-11-01 00:00:00', '2026-11-01 12:00:00'],
+        ] as [$enabled, $start, $end]) {
+            Setting::setValue(TreasureChestService::SETTING_ENABLED, $enabled);
+            Setting::setValue(TreasureChestService::SETTING_START, $start);
+            Setting::setValue(TreasureChestService::SETTING_END, $end);
+            $this->assertSame(['orders' => 0, 'keys' => 0], $service->backfillCurrentRound(1));
+        }
+        $this->assertDatabaseCount('treasure_key_entries', 0);
+    }
+
+    public function test_backdating_the_schedule_credits_eligible_orders_but_reopening_excludes_paused_purchases(): void
+    {
+        $service = app(TreasureChestService::class);
+        $owner = $this->user();
+        $buyer = $this->user(['referrer_id' => $owner->id]);
+        $this->fund($buyer);
+        $product = $this->product();
+        $purchases = app(ProductPurchaseService::class);
+        $schedule = ['enabled' => true, 'starts_at' => '2026-11-01 16:00:00'];
+        $service->saveSchedule($schedule);
+        $early = $purchases->purchase($buyer, $product);
+        $early->update(['purchased_at' => '2026-11-01 11:00:00']);
+        $schedule['starts_at'] = '2026-11-01 10:00:00';
+        $this->assertSame(['orders' => 1, 'keys' => 1], $service->saveSchedule($schedule));
+        $service->saveSchedule(['enabled' => false] + $schedule);
+        $paused = $purchases->purchase($buyer, $product);
+        $paused->update(['purchased_at' => '2026-11-01 12:00:00']);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-01 14:00:00', 'Asia/Ho_Chi_Minh'));
+        $service->saveSchedule($schedule);
+        $settings = app(TreasureChestSettings::class);
+        $data = $settings->formData();
+        $data['products'][0]['keys'] = 3;
+        $this->assertNull($settings->save($data, 2));
+        $this->assertSame(1, $settings->rules()['products'][0]['keys']);
+        $this->assertSame(['orders' => 0, 'keys' => 0], $settings->save($data, 1));
+        $this->assertSame(1, $service->totalKeys($owner));
+        $this->assertDatabaseMissing('treasure_key_entries', ['user_product_id' => $paused->id]);
     }
 
     public function test_reward_visibility_is_shared_by_settings_page_quick_settings_and_member_page(): void

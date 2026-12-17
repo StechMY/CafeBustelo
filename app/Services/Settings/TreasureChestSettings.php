@@ -3,6 +3,7 @@
 namespace App\Services\Settings;
 
 use App\Models\Setting;
+use App\Services\TreasureChestService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -11,9 +12,10 @@ class TreasureChestSettings
     public const RULES = 'treasure_chest_rules';
     public const SHOW_REWARDS = 'treasure_chest_show_rewards';
 
-    public function rules(): array
+    public function rules(bool $lock = false): array
     {
-        $saved = Setting::getValue(self::RULES);
+        $saved = Setting::query()->where('key', self::RULES)
+            ->when($lock, fn ($query) => $query->sharedLock())->value('value');
         if ($saved !== null) {
             return json_decode($saved, true, 512, JSON_THROW_ON_ERROR);
         }
@@ -31,7 +33,7 @@ class TreasureChestSettings
         return $this->rules() + ['show_rewards' => Setting::bool(self::SHOW_REWARDS)];
     }
 
-    public function save(array $data): void
+    public function save(array $data, ?int $expectedRound = null): ?array
     {
         $validator = Validator::make(['data' => $data], [
             'data.show_rewards' => ['required', 'boolean'],
@@ -82,9 +84,18 @@ class TreasureChestSettings
                 'keys' => (int) $product['keys'], 'match_weekend_price' => (bool) $product['match_weekend_price'],
             ], $validated['products'])),
         ];
-        DB::transaction(function () use ($rules, $validated): void {
+        return DB::transaction(function () use ($rules, $validated, $expectedRound): ?array {
+            $round = TreasureChestService::lockRound();
+            if ($expectedRound !== null && $round !== $expectedRound) {
+                return null;
+            }
+            $productsChanged = $this->rules()['products'] != $rules['products'];
             Setting::setValue(self::RULES, json_encode($rules, JSON_THROW_ON_ERROR));
             Setting::setValue(self::SHOW_REWARDS, (bool) $validated['show_rewards']);
-        });
+
+            return $productsChanged && $rules['products']
+                ? app(TreasureChestService::class)->backfillCurrentRound($round)
+                : ['orders' => 0, 'keys' => 0];
+        }, 3);
     }
 }

@@ -29,7 +29,7 @@ return [
     'confirm_reset' => 'Reset keys and start a new round',
     'round_changed' => 'The round has changed. Refresh the page and try again.',
     'round_created' => 'Treasure chest round :number created',
-    'configuration_help' => 'Changes apply to future purchases and claims. Past orders are not backfilled and claimed chests are not reset. Existing rewards keep their original values. Set a reward to 0 to omit it; each chest needs at least one reward.',
+    'configuration_help' => 'Saving changes to product rules during an active round grants missing keys for eligible orders since the round started. Previously rewarded orders are skipped. Claimed chests and rewards stay unchanged. Set a reward to 0 to omit it. Each chest needs at least one reward.',
     'display_settings' => 'Reward text visibility',
     'show_rewards' => 'Show rewards on chest cards',
     'show_rewards_help' => 'Turn off to hide cash, bonus keys and discounts on the cards. Key thresholds remain visible; actual rewards appear after a successful claim.',
@@ -95,5 +95,5 @@ return [
     'starts_at' => 'Starts at',
     'ends_at' => 'Ends at (optional)',
     'no_end' => 'No end date set',
-    'admin_help' => 'Timezone: :timezone. Purchases count from the start time up to (excluding) the end time while enabled. Registration time does not matter. Disabling pauses earning and claiming; reopening does not reset keys or claimed chests. Previous purchases are not backfilled.',
+    'admin_help' => 'Timezone: :timezone. Purchases count from the start time up to (excluding) the end time regardless of registration date. Enabling the event or moving the start earlier grants missing keys for eligible orders this round, excluding pauses. Existing keys and claimed chests stay unchanged.',
 ];

@@ -12,7 +12,6 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
-use Illuminate\Support\Facades\DB;
 
 class TreasureChestSettingsAction extends Action
 {
@@ -50,14 +49,10 @@ class TreasureChestSettingsAction extends Action
                 Action::make('keyIssuanceRecords')->label(__('treasure_chest.issuance_records'))
                     ->url(fn (): string => TreasureKeyIssuanceRecords::getUrl())->color('gray'),
             ])
-            ->action(function (array $data): void {
-                DB::transaction(function () use ($data): void {
-                    Setting::setValue(TreasureChestService::SETTING_START, $data['starts_at']);
-                    Setting::setValue(TreasureChestService::SETTING_END, $data['ends_at'] ?? '');
-                    Setting::setValue(TreasureChestService::SETTING_ENABLED, (bool) $data['enabled']);
-                    Setting::setValue(TreasureChestSettings::SHOW_REWARDS, (bool) ($data['show_rewards'] ?? false));
-                });
-                Notification::make()->title(__('golden_egg.settings_saved'))->success()->send();
+            ->action(function (array $data, TreasureChestService $service): void {
+                $backfill = $service->saveSchedule($data);
+                Notification::make()->title(__('golden_egg.settings_saved'))
+                    ->body(__('treasure_chest.round_backfill', $backfill))->success()->send();
             });
     }
 }

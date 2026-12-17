@@ -29,7 +29,7 @@ return [
     'confirm_reset' => 'Reset kunci dan mulai periode baru',
     'round_changed' => 'Periode telah berubah. Muat ulang halaman dan coba lagi.',
     'round_created' => 'Periode peti harta :number telah dibuat',
-    'configuration_help' => 'Perubahan berlaku untuk pembelian dan klaim berikutnya. Pesanan lama tidak dihitung ulang dan peti yang sudah diklaim tidak direset. Hadiah lama tetap sama. Isi 0 untuk meniadakan jenis hadiah; setiap peti harus memiliki minimal satu hadiah.',
+    'configuration_help' => 'Saat perubahan aturan produk disimpan selama putaran aktif, sistem melengkapi kunci untuk pesanan yang memenuhi syarat sejak awal putaran. Pesanan yang sudah mendapat kunci dilewati. Peti dan hadiah yang sudah diklaim tetap sama. Isi 0 untuk meniadakan jenis hadiah. Setiap peti perlu minimal satu hadiah.',
     'display_settings' => 'Tampilan teks hadiah',
     'show_rewards' => 'Tampilkan hadiah pada kartu peti',
     'show_rewards_help' => 'Matikan untuk menyembunyikan uang, kunci bonus dan diskon pada kartu. Ambang kunci tetap terlihat; hadiah aktual muncul setelah klaim berhasil.',
@@ -95,5 +95,5 @@ return [
     'starts_at' => 'Waktu mulai',
     'ends_at' => 'Waktu selesai (opsional)',
     'no_end' => 'Tanpa tanggal selesai',
-    'admin_help' => 'Zona waktu: :timezone. Pembelian dihitung mulai waktu awal sampai sebelum waktu akhir saat acara aktif, tanpa batas tanggal pendaftaran. Menonaktifkan menjeda perolehan dan klaim; mengaktifkan kembali tidak mereset kunci atau peti. Pembelian sebelumnya tidak dihitung ulang.',
+    'admin_help' => 'Zona waktu: :timezone. Pembelian dihitung dari awal hingga sebelum waktu berakhir tanpa batas tanggal pendaftaran. Mengaktifkan acara atau memajukan waktu mulai akan melengkapi kunci untuk pesanan yang memenuhi syarat pada putaran ini, kecuali selama jeda. Kunci dan peti yang sudah diklaim tetap sama.',
 ];
