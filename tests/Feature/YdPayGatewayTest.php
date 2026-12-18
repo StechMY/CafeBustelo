@@ -1834,12 +1834,192 @@ class YdPayGatewayTest extends TestCase
     {
         [$request, $old] = $this->uncertainFractionalPayout();
         $this->loginAdmin();
-        Livewire::test(ListWithdrawRequests::class)->assertActionVisible(TestAction::make('retry_ydpay_not_accepted')->table($request));
-        Livewire::test(ViewWithdrawRequest::class, ['record' => $request->getRouteKey()])->assertActionVisible('retry_ydpay_not_accepted');
+        Livewire::test(ListWithdrawRequests::class)->assertActionVisible(TestAction::make('retry_ydpay_not_accepted')->table($request))
+            ->assertActionVisible(TestAction::make('cancel_ydpay_not_accepted')->table($request));
+        Livewire::test(ViewWithdrawRequest::class, ['record' => $request->getRouteKey()])->assertActionVisible('retry_ydpay_not_accepted')
+            ->assertActionVisible('cancel_ydpay_not_accepted');
         $old->update(['gateway_order_uid' => 'accepted-order']);
-        Livewire::test(ListWithdrawRequests::class)->assertActionHidden(TestAction::make('retry_ydpay_not_accepted')->table($request));
-        Livewire::test(ViewWithdrawRequest::class, ['record' => $request->getRouteKey()])->assertActionHidden('retry_ydpay_not_accepted');
+        Livewire::test(ListWithdrawRequests::class)->assertActionHidden(TestAction::make('retry_ydpay_not_accepted')->table($request))
+            ->assertActionHidden(TestAction::make('cancel_ydpay_not_accepted')->table($request));
+        Livewire::test(ViewWithdrawRequest::class, ['record' => $request->getRouteKey()])->assertActionHidden('retry_ydpay_not_accepted')
+            ->assertActionHidden('cancel_ydpay_not_accepted');
         Http::assertNothingSent();
+    }
+
+    public function test_cancel_not_accepted_with_blank_notes_releases_only_this_reserve_once_and_never_resubmits(): void
+    {
+        [$request, $attempt] = $this->uncertainFractionalPayout();
+        $this->recordReserve($request);
+        $admin = $this->loginAdmin();
+        Http::fake(['*/api/agentpay/query_order' => Http::response(['retCode' => '9999', 'retMsg' => '代付订单不存在'])]);
+        Livewire::test(ListWithdrawRequests::class)
+            ->callAction(TestAction::make('cancel_ydpay_not_accepted')->table($request), [
+                'merchant_order_id' => $attempt->merchant_order_id, 'confirmed' => true,
+            ])->assertHasNoActionErrors();
+
+        $service = app(YdPayWithdrawalService::class);
+        $this->assertSame('cancelled', $request->fresh()->payout_status);
+        $this->assertFalse($service->canConfirmNotAccepted($request->fresh()));
+        $this->assertFalse($request->fresh()->canRetryPayout());
+        $this->assertSame(1, $request->payoutAttempts()->count());
+        $this->assertSame($admin->id, data_get($attempt->fresh()->provider_meta, 'not_accepted_confirmation.admin_user_id'));
+        $this->assertSame(1, PaymentGatewayEvent::where('event_type', 'withdrawal.gateway_cancelled')->count());
+        try {
+            $service->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, null, null, true);
+            $this->fail('A repeated click must not release the reserve twice.');
+        } catch (\RuntimeException) {
+            $this->assertSame('300000.00', WalletTransaction::where('type', 'withdraw_gateway_cancelled')->sole()->amount);
+        }
+        $this->artisan('ydpay:process-orders withdraw')->assertSuccessful();
+        Http::assertSentCount(1);
+        $late = $this->signed([...$this->payoutPayload($attempt->merchant_order_id, '2'), 'amount' => '27900051']);
+        $this->assertSame('financial_review', $service->process($late, 'callback'));
+        $this->assertSame('refund_review', $request->fresh()->payout_status);
+        $this->assertSame('318455.00', Wallet::sole()->balance);
+        $this->assertSame('120000.00', Wallet::sole()->locked_balance);
+    }
+
+    public function test_cancel_not_accepted_requires_permission_acknowledgement_and_current_order(): void
+    {
+        [$request, $attempt] = $this->uncertainFractionalPayout();
+        $admin = AdminUser::create(['username' => 'cancel-admin', 'password' => bcrypt('password'), 'status' => 'active']);
+        $allowed = false;
+        Gate::before(function ($user, $ability) use (&$allowed) {
+            return $ability === 'cancelGateway' && $allowed;
+        });
+        $service = app(YdPayWithdrawalService::class);
+        try {
+            $service->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, null, null, true);
+            $this->fail('Missing cancellation permission.');
+        } catch (AuthorizationException) {
+            $allowed = true;
+        }
+        try {
+            $service->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, '', '', false);
+            $this->fail('Unconfirmed cancellation.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('confirmed', $exception->errors());
+        }
+        try {
+            $service->cancelNotAccepted($request, $admin, 'stale', null, null, true);
+            $this->fail('Stale order number.');
+        } catch (\RuntimeException) {
+            $this->assertSame('submitted', $request->fresh()->payout_status);
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_cancel_not_accepted_rechecks_state_and_reserve_after_lookup(): void
+    {
+        [$request, $attempt] = $this->uncertainFractionalPayout();
+        $admin = $this->loginAdmin();
+        $service = app(YdPayWithdrawalService::class);
+        $duringQuery = null;
+        Http::fake(function () use (&$duringQuery) {
+            if ($duringQuery) {
+                $duringQuery();
+            }
+
+            return Http::response(['retCode' => '9999', 'retMsg' => '代付订单不存在']);
+        });
+        foreach (['missing', 'wrong_amount', 'paid_during_query'] as $case) {
+            if ($case === 'wrong_amount') {
+                $this->recordReserve($request)->update(['amount' => $request->net_amount]);
+            }
+            if ($case === 'paid_during_query') {
+                WalletTransaction::sole()->update(['amount' => $request->amount]);
+                $duringQuery = fn () => $service->process($this->signed([
+                    ...$this->payoutPayload($attempt->merchant_order_id, '2'), 'amount' => '27900051',
+                ]), 'callback');
+            }
+            try {
+                $service->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, 'Ticket 123', 'Cancel', true);
+                $this->fail('Unsafe refund for '.$case);
+            } catch (\RuntimeException) {
+                $this->assertSame($duringQuery ? 'completed' : 'submitted', $request->fresh()->payout_status);
+                $this->assertNull(data_get($attempt->fresh()->provider_meta, 'not_accepted_confirmation'));
+                $this->assertSame('18455.00', Wallet::sole()->balance);
+                $this->assertSame(0, WalletTransaction::where('type', 'withdraw_gateway_cancelled')->count());
+            }
+        }
+    }
+
+    public function test_cancel_not_accepted_rejects_unreliable_replies_and_existing_orders(): void
+    {
+        [$request, $attempt] = $this->uncertainFractionalPayout();
+        $this->recordReserve($request);
+        $admin = $this->loginAdmin();
+        $missing = ['retCode' => '9999', 'retMsg' => '代付订单不存在'];
+        $processing = $this->signed([...$this->payoutPayload($attempt->merchant_order_id, '1'), 'retCode' => '0', 'amount' => '27900051']);
+        Http::fake(['*/api/agentpay/query_order' => Http::sequence()
+            ->push($missing, 500)
+            ->push(['retCode' => '9999', 'retMsg' => 'unknown'])
+            ->push($missing + ['mchOrderNo' => 'other-order'])
+            ->push($missing + ['sandbox' => true])
+            ->push($missing + ['agentpayOrderId' => 'existing-order'])
+            ->push($missing + ['status' => '2'])
+            ->push($missing + ['sign' => 'invalid'])
+            ->push($processing)]);
+        for ($i = 0; $i < 8; $i++) {
+            try {
+                app(YdPayWithdrawalService::class)->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, null, null, true);
+                $this->fail('Unreliable reply or existing order must block cancellation.');
+            } catch (\RuntimeException) {
+                $this->assertSame('420000.00', Wallet::sole()->locked_balance);
+                $this->assertSame(0, WalletTransaction::where('direction', 'credit')->count());
+            }
+        }
+        $this->assertSame('processing', $request->fresh()->payout_status);
+        Http::assertSentCount(8);
+    }
+
+    public function test_cancel_not_accepted_rolls_back_when_the_wallet_cannot_release_the_reserve(): void
+    {
+        [$request, $attempt] = $this->uncertainFractionalPayout();
+        $this->recordReserve($request);
+        Wallet::sole()->update(['locked_balance' => '120000.00']);
+        $admin = $this->loginAdmin();
+        Http::fake(['*/api/agentpay/query_order' => Http::response(['retCode' => '9999', 'retMsg' => '代付订单不存在'])]);
+        try {
+            app(YdPayWithdrawalService::class)->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, null, null, true);
+            $this->fail('Insufficient locked balance.');
+        } catch (\RuntimeException) {
+            $this->assertSame('submitted', $request->fresh()->payout_status);
+            $this->assertSame('create_pending', $attempt->fresh()->gateway_status);
+            $this->assertNull(data_get($attempt->fresh()->provider_meta, 'not_accepted_confirmation'));
+            $this->assertSame(0, PaymentGatewayEvent::where('event_type', 'ydpay.payout.not_accepted_confirmed')->count());
+            $this->assertSame(0, WalletTransaction::where('direction', 'credit')->count());
+        }
+    }
+
+    public function test_concurrent_not_accepted_cancellations_keep_one_refund_and_the_winning_confirmation(): void
+    {
+        [$request, $attempt] = $this->uncertainFractionalPayout();
+        $this->recordReserve($request);
+        $admin = $this->loginAdmin();
+        $service = app(YdPayWithdrawalService::class);
+        $overlap = false;
+        Http::fake(function () use ($request, $attempt, $admin, $service, &$overlap) {
+            if (! $overlap) {
+                $overlap = true;
+                $service->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, 'Ticket 123', 'Confirmed unpaid', true);
+            }
+
+            return Http::response(['retCode' => '9999', 'retMsg' => '代付订单不存在']);
+        });
+        try {
+            $service->cancelNotAccepted($request, $admin, $attempt->merchant_order_id, null, null, true);
+            $this->fail('An overlapping cancellation must be refused.');
+        } catch (\RuntimeException) {
+            $this->assertSame('cancelled', $request->fresh()->payout_status);
+            $this->assertSame('318455.00', Wallet::sole()->balance);
+            $this->assertSame('120000.00', Wallet::sole()->locked_balance);
+            $event = PaymentGatewayEvent::where('event_type', 'ydpay.payout.not_accepted_confirmed')->sole();
+            $this->assertSame('Ticket 123', $event->payload['provider_confirmation']);
+            $this->assertSame('Confirmed unpaid', $event->reason);
+            $this->assertSame('cancel', $event->payload['resolution']);
+            $this->assertSame(1, WalletTransaction::where('type', 'withdraw_gateway_cancelled')->count());
+        }
     }
 
     public function test_uncertain_recovery_submission_is_sent_once_and_never_automatically_retried(): void
@@ -1980,16 +2160,21 @@ class YdPayGatewayTest extends TestCase
     {
         [$request, $attempt] = $this->payout(order: $order);
         if ($withDebit) {
-            WalletTransaction::query()->create([
-                'user_id' => $request->user_id, 'wallet_id' => Wallet::query()->where('user_id', $request->user_id)->sole()->id,
-                'wallet_type' => Wallet::TYPE_WITHDRAWABLE, 'direction' => 'debit', 'type' => 'withdraw_request_locked',
-                'amount' => $request->amount, 'balance_before' => '318455.00', 'balance_after' => '18455.00',
-                'reference_type' => WithdrawRequest::class, 'reference_id' => $request->id,
-            ]);
+            $this->recordReserve($request);
         }
         app(YdPayWithdrawalService::class)->process($this->payoutPayload($attempt->merchant_order_id, '2'), 'callback');
 
         return [$request->refresh(), $attempt->refresh()];
+    }
+
+    private function recordReserve(WithdrawRequest $request): WalletTransaction
+    {
+        return WalletTransaction::query()->create([
+            'user_id' => $request->user_id, 'wallet_id' => Wallet::query()->where('user_id', $request->user_id)->sole()->id,
+            'wallet_type' => Wallet::TYPE_WITHDRAWABLE, 'direction' => 'debit', 'type' => 'withdraw_request_locked',
+            'amount' => $request->amount, 'balance_before' => '318455.00', 'balance_after' => '18455.00',
+            'reference_type' => WithdrawRequest::class, 'reference_id' => $request->id,
+        ]);
     }
 
     private function payoutPayload(string $merchantOrderId, string $status): array

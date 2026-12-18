@@ -244,6 +244,96 @@ class YdPayWithdrawalService
             'reason' => ['required', 'string', 'max:1000'], 'confirmed' => ['accepted'],
         ])->validate();
         $request = $request->fresh();
+        $confirmation = $this->verifyNotAccepted($request, $admin, $merchantOrderId, trim($providerConfirmation), trim($reason), $ip);
+        $attempt = $this->prepareAttempt($request, true, $admin, $reason, $confirmation);
+        if (! $attempt) {
+            throw new RuntimeException(__('ydpay.not_accepted_changed'));
+        }
+
+        return $this->submitAttempt($request, $attempt);
+    }
+
+    public function canCancelNotAccepted(WithdrawRequest $request, ?WithdrawalPayoutAttempt $attempt = null): bool
+    {
+        if ($request->gateway_provider !== 'ydpay' || $request->payout_status !== WithdrawRequest::PAYOUT_SUBMITTED
+            || $request->gateway_submitted_at || $request->gateway_completed_at || $request->gateway_final_amount !== null
+            || ! in_array($request->gateway_payment_status, [null, WithdrawalPayoutAttempt::STATUS_CREATE_PENDING], true)
+            || data_get($request->gateway_meta, 'environment_review') || data_get($request->gateway_meta, 'financial_review_reason')) {
+            return false;
+        }
+        $attempt ??= $request->latestPayoutAttempt;
+
+        // Do not offer cancellation while the original create request may still be in flight.
+        return $attempt && $this->canConfirmNotAccepted($request, $attempt)
+            && blank($attempt->gateway_payment_uid) && $attempt->gateway_final_amount === null
+            && blank(data_get($attempt->provider_response, 'agentpayOrderId')) && blank(data_get($attempt->provider_response, 'status'))
+            && (filled(data_get($request->gateway_meta, 'ydpay_submission_error'))
+                || PaymentGatewayEvent::query()->where('withdrawal_payout_attempt_id', $attempt->id)
+                    ->where('event_type', 'ydpay.payout.submission_uncertain')->exists());
+    }
+
+    public function cancelNotAccepted(WithdrawRequest $request, AdminUser $admin, string $merchantOrderId,
+        ?string $providerConfirmation, ?string $reason, bool $confirmed, ?string $ip = null): WithdrawRequest
+    {
+        $request = $request->fresh();
+        Gate::forUser($admin)->authorize('cancelGateway', $request);
+        Validator::make(['provider_confirmation' => $providerConfirmation, 'reason' => $reason, 'confirmed' => $confirmed], [
+            'provider_confirmation' => ['nullable', 'string', 'max:2000'],
+            'reason' => ['nullable', 'string', 'max:1000'], 'confirmed' => ['accepted'],
+        ])->validate();
+        if (! $this->canCancelNotAccepted($request)) {
+            throw new RuntimeException(__('ydpay.not_accepted_changed'));
+        }
+        $reason = filled($reason) ? trim($reason) : __('ydpay.cancel_not_accepted');
+        $confirmation = $this->verifyNotAccepted($request, $admin, $merchantOrderId, trim((string) $providerConfirmation), $reason, $ip);
+
+        return DB::transaction(function () use ($request, $admin, $merchantOrderId, $reason, $ip, $confirmation): WithdrawRequest {
+            $locked = WithdrawRequest::query()->lockForUpdate()->findOrFail($request->id);
+            Gate::forUser($admin)->authorize('cancelGateway', $locked);
+            $attempts = $locked->payoutAttempts()->latest('attempt_no')->lockForUpdate()->get();
+            $attempt = $attempts->first();
+            if (! $attempt || ! $this->canCancelNotAccepted($locked, $attempt)
+                || $attempt->merchant_order_id !== $merchantOrderId || $locked->amount !== $request->amount
+                || $locked->user_id !== $request->user_id) {
+                throw new RuntimeException(__('ydpay.not_accepted_changed'));
+            }
+            foreach ($attempts->skip(1) as $prior) {
+                $confirmedUnaccepted = $prior->gateway_status === WithdrawalPayoutAttempt::STATUS_CREATE_PENDING
+                    && data_get($prior->provider_meta, 'not_accepted_confirmation.merchant_order_id') === $prior->merchant_order_id
+                    && ! $prior->gateway_order_uid && ! $prior->gateway_payment_uid && ! $prior->submitted_at;
+                if ($prior->provider !== 'ydpay' || $prior->completed_at
+                    || ($prior->gateway_status !== WithdrawalPayoutAttempt::STATUS_FAILED && ! $confirmedUnaccepted)) {
+                    throw new RuntimeException(__('withdraw.cancel_not_safe'));
+                }
+            }
+
+            $entries = WalletTransaction::query()->whereMorphedTo('reference', $locked)->lockForUpdate()->get();
+            $reserve = $entries->first();
+            if ($entries->count() !== 1 || $reserve->type !== 'withdraw_request_locked'
+                || $reserve->direction !== WalletTransaction::DIRECTION_DEBIT || $reserve->amount !== $locked->amount
+                || $reserve->user_id !== $locked->user_id || $reserve->wallet_type !== Wallet::TYPE_WITHDRAWABLE
+                || ! Wallet::query()->whereKey($reserve->wallet_id)->where('user_id', $locked->user_id)->where('type', Wallet::TYPE_WITHDRAWABLE)->exists()
+                || PaymentGatewayEvent::query()->where('withdraw_request_id', $locked->id)->where('event_type', 'withdrawal.gateway_completed')->exists()) {
+                throw new RuntimeException(__('withdraw.manual_unlock_failed'));
+            }
+
+            $confirmation['resolution'] = 'cancel';
+            $attempt->forceFill([
+                'gateway_status' => WithdrawalPayoutAttempt::STATUS_CREATE_FAILED, 'failed_at' => now(),
+                'provider_meta' => array_merge($attempt->provider_meta ?? [], ['not_accepted_confirmation' => $confirmation]),
+            ])->save();
+            $locked->forceFill(['payout_status' => WithdrawRequest::PAYOUT_CREATE_FAILED,
+                'gateway_payment_status' => WithdrawalPayoutAttempt::STATUS_CREATE_FAILED])->save();
+            $this->events->recordWithdrawal('ydpay.payout.not_accepted_confirmed', $locked, $attempt,
+                actor: $admin, source: 'filament', reason: $reason, payload: $confirmation);
+
+            return $this->withdrawals->cancelPayout($locked, $attempt, $admin, $reason, $ip);
+        }, 3);
+    }
+
+    private function verifyNotAccepted(WithdrawRequest $request, AdminUser $admin, string $merchantOrderId,
+        string $providerConfirmation, string $reason, ?string $ip): array
+    {
         if (! $this->gateway->isAvailable('withdraw') || ! $this->canConfirmNotAccepted($request)
             || $request->gateway_current_merchant_order_id !== $merchantOrderId) {
             throw new RuntimeException(__('ydpay.not_accepted_changed'));
@@ -254,26 +344,19 @@ class YdPayWithdrawalService
             $this->sync($request, 'filament_not_accepted_check', $admin, $reason, $ip);
         } catch (YdPayGatewayException $exception) {
             $diagnostic = $exception->diagnostic;
-            if (($diagnostic['endpoint'] ?? null) !== '/api/agentpay/query_order'
-                || ($diagnostic['http_status'] ?? null) !== 200 || ($diagnostic['retCode'] ?? null) !== '9999'
-                || ($diagnostic['retMsg'] ?? null) !== '代付订单不存在') {
+            if (($diagnostic['payout_not_found'] ?? false) !== true) {
                 throw $exception;
             }
         }
         if ($diagnostic === null) {
             throw new RuntimeException(__('ydpay.not_accepted_found'));
         }
-        // An unsigned not-found response alone is never authority to reissue a payout.
-        $attempt = $this->prepareAttempt($request, true, $admin, $reason, [
-            'merchant_order_id' => $merchantOrderId, 'provider_confirmation' => trim($providerConfirmation),
-            'reason' => trim($reason), 'admin_user_id' => $admin->id, 'confirmed_at' => now()->toAtomString(),
+        // The not-found reply alone is insufficient. Both actions require explicit operator confirmation.
+        return [
+            'merchant_order_id' => $merchantOrderId, 'provider_confirmation' => $providerConfirmation,
+            'reason' => $reason, 'admin_user_id' => $admin->id, 'confirmed_at' => now()->toAtomString(),
             'ip' => $ip, 'query_diagnostic' => $diagnostic,
-        ]);
-        if (! $attempt) {
-            throw new RuntimeException(__('ydpay.not_accepted_changed'));
-        }
-
-        return $this->submitAttempt($request, $attempt);
+        ];
     }
 
     public function cancel(WithdrawRequest $request, AdminUser $admin, string $reason, ?string $ip = null): WithdrawRequest

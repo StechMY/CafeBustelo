@@ -44,6 +44,7 @@ class ViewWithdrawRequest extends ViewRecord
             \App\Filament\Resources\WithdrawRequests\Actions\ApproveYdPayWithdrawalAction::make(),
             \App\Filament\Resources\WithdrawRequests\Actions\ApproveYdPayWithdrawalAction::make(instant: true),
             \App\Filament\Resources\WithdrawRequests\Actions\RetryYdPayNotAcceptedAction::make(),
+            \App\Filament\Resources\WithdrawRequests\Actions\CancelYdPayNotAcceptedAction::make(),
             RefundYdPayReturnedPayoutAction::make(),
             UnlockFailedCreationAction::make(),
             ConfirmYdPayReturnAction::make(),

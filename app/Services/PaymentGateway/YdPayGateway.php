@@ -203,6 +203,15 @@ class YdPayGateway
                 'retCode' => $code, 'retMsg' => $reason, 'signature_valid' => $signatureValid,
                 'message' => $message, 'occurred_at' => now()->toAtomString(),
             ];
+            if ($endpoint === '/api/agentpay/query_order' && is_array($data)) {
+                // Check the raw reply before discarding it. Sanitized error text can hide conflicting order evidence.
+                $diagnostic['payout_not_found'] = $response->status() === 200
+                    && in_array($data['retCode'] ?? null, ['9999', 9999], true)
+                    && ($data['retMsg'] ?? null) === '代付订单不存在'
+                    && ($data['mchOrderNo'] ?? $payload['mchOrderNo']) === $payload['mchOrderNo']
+                    && blank($data['agentpayOrderId'] ?? null) && blank($data['status'] ?? null)
+                    && (blank($data['sign'] ?? null) || $signatureValid) && ! $this->isSandboxResponse($data);
+            }
             app(YdPayDiagnostics::class)->record($payload['mchOrderNo'] ?? null, $diagnostic);
             throw new YdPayGatewayException($diagnostic);
         }
