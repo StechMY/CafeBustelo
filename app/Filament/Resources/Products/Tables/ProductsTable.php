@@ -17,6 +17,8 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class ProductsTable
 {
@@ -25,16 +27,32 @@ class ProductsTable
         return $table
             ->columns([
                 ImageColumn::make('image_path')
-                    ->defaultImageUrl(fn (Product $record) => $record->image_url)
+                    ->defaultImageUrl(fn (Product $record) => $record->image_path ? null : $record->image_url)
                     ->label(__('filament.image'))
                     ->disk('do_spaces')
+                    ->visibility('public')
+                    ->checkFileExistence(false)
+                    ->extraImgAttributes(['loading' => 'lazy', 'decoding' => 'async'])
                     ->square()
                     ->size(56),
 
                 TextColumn::make('name')
                     ->label(__('filament.name'))
                     ->searchable()
-                    ->sortable()
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        // Sort the numeric suffix separately so LP2 precedes LP10 across pages.
+                        if ($query->getConnection()->getDriverName() === 'sqlite') {
+                            $prefix = "rtrim(name, '0123456789')";
+                            $number = "cast(substr(name, length($prefix) + 1) as integer)";
+                        } else {
+                            $prefix = "regexp_replace(name, '[0-9]+$', '')";
+                            $number = "cast(regexp_substr(name, '[0-9]+$') as unsigned)";
+                        }
+
+                        return $query->orderBy(DB::raw("lower($prefix)"), $direction)
+                            ->orderBy(DB::raw($number), $direction)
+                            ->orderBy('name', $direction);
+                    })
                     ->weight('bold')
                     ->description(fn(Product $record): string => $record->code),
 
@@ -172,7 +190,7 @@ class ProductsTable
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
-            ->defaultSort('price')
+            ->defaultSort('name', 'asc')
             ->filters([
                 SelectFilter::make('status')
                     ->options([
