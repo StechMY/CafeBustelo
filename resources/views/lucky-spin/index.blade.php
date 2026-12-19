@@ -1,7 +1,6 @@
 @php
     use App\Services\Settings\LuckySpinSettings;
     $preview = !isset($progress);
-    $demo = $preview || $virtual;
     $prizes ??= array_map(LuckySpinSettings::display(...), LuckySpinSettings::defaults()['prizes']);
 @endphp
 <!doctype html>
@@ -91,7 +90,7 @@
         </svg>
         <button class="spin" id="spin" data-busy="{{ __('lucky_spin.spinning') }}" aria-describedby="preview"
                 @unless($preview) data-url="{{ route('lucky-spin.draw') }}" data-retry="{{ __('lucky_spin.retry') }}" @endunless
-                @disabled(!$demo && !$progress['remaining'])>
+                @disabled(!$preview && $progress['remaining'] === 0)>
             <span>{{ __('lucky_spin.spin') }}</span>
         </button>
     </div>
@@ -99,18 +98,16 @@
         <p id="status" role="status"></p>
         @unless($preview)
             <div class="balance">{{ __('lucky_spin.remaining') }} <b id="remaining">{{ $virtual ? random_int(1, 10) : $progress['remaining'] }}</b></div>
-            @unless($virtual)
-                <p class="progress">{{ __('lucky_spin.total') }} <b>{{ number_format($progress['total']) }} ₫</b> ·
-                    {{ __('lucky_spin.next') }} <b>{{ number_format($progress['next']) }} ₫</b></p>
-                <a class="recharge" href="{{ route('recharge.index') }}">{{ __('lucky_spin.recharge') }} &rarr;</a>
-            @endunless
+            <p class="progress">{{ __('lucky_spin.total') }} <b>{{ number_format($progress['total']) }} ₫</b> ·
+                {{ __('lucky_spin.next') }} <b>{{ number_format($progress['next']) }} ₫</b></p>
+            <a class="recharge" href="{{ route('recharge.index') }}">{{ __('lucky_spin.recharge') }} &rarr;</a>
         @endunless
         <button class="gallery-button" data-open="gallery">
             <svg viewBox="0 0 24 24"><path d="M3 8h18v4H3zm2 4v9h14v-9M12 8v13m0-13C2 8 5 0 9 4c2 2 3 4 3 4Zm0 0c10 0 7-8 3-4-2 2-3 4-3 4Z"/></svg>
             {{ __('lucky_spin.gallery') }}
             <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
         </button>
-        <p id="preview">{{ $demo ? __('lucky_spin.preview') : __('lucky_spin.rule', ['amount' => number_format($threshold)]) }}</p>
+        <p id="preview">{{ $preview ? __('lucky_spin.preview') : __('lucky_spin.rule', ['amount' => number_format($threshold)]) }}</p>
         @unless($preview)<p class="ends">{{ __('lucky_spin.ends') }} {{ substr($endsAt, 0, 16) }} · UTC+7</p>@endunless
     </footer>
 </main>
@@ -119,7 +116,7 @@
         <form method="dialog">
             <button class="close" aria-label="{{ __('lucky_spin.close') }}"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </form>
-        <h2 id="{{ $panel }}-title">{{ __('lucky_spin.'.($panel === 'result' && !$demo ? 'your_result' : $panel)) }}</h2>
+        <h2 id="{{ $panel }}-title">{{ __('lucky_spin.'.($panel === 'result' && !$preview ? 'your_result' : $panel)) }}</h2>
         @if ($panel === 'gallery')
             <ul>
                 @foreach ($prizes as [$art, $label, $name])
@@ -137,9 +134,9 @@
             <div class="reveal"></div>
             <button class="gallery-button" id="again">{{ __('lucky_spin.again') }}</button>
         @endif
-        @if ($demo)
+        @if ($preview)
             <p class="notice">{{ __('lucky_spin.preview') }}</p>
-        @elseif ($panel === 'result')
+        @elseif ($panel === 'result' && !$virtual)
             <p class="notice" data-cash="{{ __('lucky_spin.cash_paid') }}" data-physical="{{ __('lucky_spin.contact') }}" data-coupon="{{ __('lucky_spin.coupon_paid') }}"></p>
         @endif
     </dialog>

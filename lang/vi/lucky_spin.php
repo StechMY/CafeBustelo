@@ -8,7 +8,7 @@ return [
     'history' => 'Lịch sử quay',
     'no_grants' => 'Chưa có giao dịch nạp tiền đủ điều kiện',
     'no_draws' => 'Chưa có kết quả quay',
-    'empty' => 'Quay thử để xem kết quả tại đây.',
+    'empty' => 'Kết quả quay sẽ hiển thị tại đây.',
     'spin' => 'Quay',
     'spinning' => 'Đang quay…',
     'again' => 'Quay lại',

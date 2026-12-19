@@ -103,7 +103,7 @@ class LuckySpinTest extends TestCase
         $this->postJson('/lucky-spin/draw', ['request_id' => Str::uuid()])->assertStatus(409);
         $this->assertDatabaseHas('wallets', ['type' => Wallet::TYPE_WITHDRAWABLE, 'balance' => 5000000]);
         $this->buyer->update(['is_virtual' => true]);
-        $demo = $this->get('/lucky-spin')->assertOk()->assertSee(__('lucky_spin.preview'))->assertDontSee('∞');
+        $demo = $this->get('/lucky-spin')->assertOk()->assertDontSee(__('lucky_spin.preview'))->assertDontSee('∞');
         $this->assertMatchesRegularExpression('~id="remaining">([1-9]|10)</b>~', $demo->getContent());
         $this->postJson('/lucky-spin/draw', ['request_id' => Str::uuid()])->assertOk()->assertJsonPath('data.progress.remaining', null);
         $service = app(LuckySpinService::class);
@@ -115,6 +115,39 @@ class LuckySpinTest extends TestCase
         $this->assertDatabaseCount('purchase_coupons', 0);
         $this->assertDatabaseCount('wallet_transactions', 1);
         $this->assertSame(1, LuckySpinDraw::where('is_virtual', false)->count());
+    }
+
+    public function test_live_accounts_share_the_wheel_and_only_the_local_preview_shows_preview_copy(): void
+    {
+        $locales = ['en', 'vi', 'zh_CN', 'id'];
+        config(['app.supported_locales' => array_fill_keys($locales, [])]);
+        Spin::save(['enabled' => true]);
+        $this->deposit(23000000, '2026-12-19 15:10:00');
+        $this->actingAs($this->buyer);
+        foreach ([false, true] as $virtual) {
+            $this->buyer->update(['is_virtual' => $virtual]);
+            foreach ($locales as $locale) {
+                $page = $this->withSession(['locale' => $locale])->get('/lucky-spin')->assertOk();
+                $this->assertSame($locale, app()->getLocale());
+                $page->assertDontSee(__('lucky_spin.preview'))->assertDontSee(__('lucky_spin.result'))
+                    ->assertDontSee('试转')->assertDontSee('Quay thử')
+                    ->assertSee(__('lucky_spin.your_result'))
+                    ->assertSee(__('lucky_spin.rule', ['amount' => '20,000,000']))
+                    ->assertSee('23,000,000 ₫')->assertSee('17,000,000 ₫')
+                    ->assertSee(route('recharge.index'))->assertSee(__('lucky_spin.thanks'));
+                if ($locale === 'en') {
+                    $page->assertSeeHtml('<b>Try again</b>');
+                }
+                if ($virtual) {
+                    $page->assertDontSeeHtml('data-cash=')->assertDontSeeHtml('data-coupon=');
+                } else {
+                    $page->assertSee(__('lucky_spin.cash_paid'))->assertSee(__('lucky_spin.coupon_paid'));
+                }
+            }
+        }
+
+        $this->get('/preview/lucky-spin/en')->assertOk()->assertSee(__('lucky_spin.preview'))
+            ->assertDontSee(route('lucky-spin.draw'));
     }
 
     public function test_all_product_coupon_and_lp_points_on_each_purchase(): void

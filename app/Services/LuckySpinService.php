@@ -37,15 +37,12 @@ class LuckySpinService
 
     public function progress(User $user, array $settings): array
     {
-        if ($user->is_virtual) {
-            return ['remaining' => null, 'total' => null, 'next' => null];
-        }
         $total = (int) round($this->deposits($settings, $user->id)->sum('amount') * 100);
         $threshold = $settings['threshold'] * 100;
-        $used = LuckySpinDraw::where('user_id', $user->id)->where('is_virtual', false)->count();
+        $used = $user->is_virtual ? 0 : LuckySpinDraw::where('user_id', $user->id)->where('is_virtual', false)->count();
 
         return [
-            'remaining' => max(0, intdiv($total, $threshold) - $used),
+            'remaining' => $user->is_virtual ? null : max(0, intdiv($total, $threshold) - $used),
             'total' => $total / 100,
             'next' => ((max($used, intdiv($total, $threshold)) + 1) * $threshold - $total) / 100,
         ];
@@ -65,7 +62,7 @@ class LuckySpinService
             if (! LuckySpinSettings::active($settings)) {
                 throw new DomainException(__('lucky_spin.closed'));
             }
-            if ($this->progress($user, $settings)['remaining'] === 0) {
+            if (! $user->is_virtual && $this->progress($user, $settings)['remaining'] === 0) {
                 throw new DomainException(__('lucky_spin.no_spins'));
             }
 
