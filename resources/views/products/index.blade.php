@@ -282,7 +282,8 @@
 
                         $purchasedCount = $userProductPurchaseCounts[$product->id] ?? 0;
                         $maxPurchase = $product->maxPurchasePerUser();
-                        $limitReached = $purchasedCount >= $maxPurchase;
+                        $limitReached = $maxPurchase !== null && $purchasedCount >= $maxPurchase;
+                        $usableCoupons = $product->allow_coupons ? $coupons : $coupons->whereNotNull('lucky_spin_draw_id');
 
                         $isAvailableToday = $product->isAvailableToday();
                         $isWithinAvailablePeriod = $product->isWithinAvailablePeriod();
@@ -381,7 +382,7 @@
                                     <img
                                          src="{{ $product->image_url }}"
                                          alt="{{ $product->name }}"
-                                         class="aspect-[1.15/1] w-full object-cover sm:aspect-[4/3]"
+                                         class="aspect-[1.15/1] w-full sm:aspect-[4/3] {{ $product->image_path ? 'object-cover' : 'object-contain p-2' }}"
                                          loading="lazy">
                                 @else
                                     <div
@@ -471,7 +472,7 @@
                             </div>
 
                             <div class="mt-2 grid grid-cols-1 gap-1.5">
-                                @if ($product->min_vip_level !== null)
+                                @if ($product->min_vip_level !== null && $product->product_type !== \App\Models\Product::TYPE_LIMITED_SPECIAL)
                                     <p class="text-[9px] font-bold text-[#003b7a] sm:text-xs">
                                         {{ __('products.vip_level_required', ['level' => $product->min_vip_level]) }}
                                     </p>
@@ -519,12 +520,12 @@
                                       data-withdrawable-balance="{{ number_format((float) $withdrawableBalance, 2) }}">
                                     @csrf
 
-                                    @if ($product->allow_coupons && $coupons->isNotEmpty())
+                                    @if ($usableCoupons->isNotEmpty())
                                         <label class="mb-1 block text-[10px] font-bold text-[#003b7a]">
                                             {{ __('golden_egg.purchase_coupon') }}
                                             <select name="coupon_id" class="mt-1 mb-2 w-full rounded-lg border border-[#003b7a]/20 bg-white px-2 py-2 text-[10px] sm:text-xs">
                                                 <option value="" data-percent="0">{{ __('golden_egg.no_coupon') }}</option>
-                                                @foreach ($coupons as $coupon)
+                                                @foreach ($usableCoupons as $coupon)
                                                     <option value="{{ $coupon->id }}" data-percent="{{ $coupon->discount_percent }}">{{ __('golden_egg.percent_off', ['percent' => (float) $coupon->discount_percent]) }}</option>
                                                 @endforeach
                                             </select>

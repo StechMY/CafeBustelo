@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Settings\LuckySpinSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -18,6 +19,8 @@ class Product extends Model
     public const TYPE_UPGRADE_DAY = 'upgrade_day';
 
     public const TYPE_LIMITED_TIME = 'limited_time';
+
+    public const TYPE_LIMITED_SPECIAL = 'limited_special';
 
     public const TYPE_INVITE_DAY = 'invite_day';
 
@@ -107,6 +110,7 @@ class Product extends Model
             self::TYPE_NORMAL => __('filament.product_type_normal'),
             self::TYPE_UPGRADE_DAY => __('filament.product_type_upgrade_day'),
             self::TYPE_LIMITED_TIME => __('filament.product_type_limited_time'),
+            self::TYPE_LIMITED_SPECIAL => __('filament.product_type_limited_special'),
             self::TYPE_INVITE_DAY => __('filament.product_type_invite_day'),
             self::TYPE_WEEKEND_SPECIAL => __('filament.product_type_weekend_special'),
             self::TYPE_HOURLY => __('filament.product_type_hourly'),
@@ -138,8 +142,12 @@ class Product extends Model
         ];
     }
 
-    public function maxPurchasePerUser(): int
+    public function maxPurchasePerUser(): ?int
     {
+        if ($this->product_type === self::TYPE_LIMITED_SPECIAL) {
+            return null;
+        }
+
         return max(1, (int) ($this->max_purchase_per_user ?: 2));
     }
 
@@ -150,7 +158,7 @@ class Product extends Model
 
     public function meetsVipLevelRequirement(?User $user): bool
     {
-        return $this->min_vip_level === null
+        return $this->product_type === self::TYPE_LIMITED_SPECIAL || $this->min_vip_level === null
             || ($user !== null && $user->current_vip_level_number >= $this->min_vip_level);
     }
 
@@ -173,6 +181,10 @@ class Product extends Model
 
     public function isWithinAvailablePeriod(): bool
     {
+        if ($this->product_type === self::TYPE_LIMITED_SPECIAL && ! LuckySpinSettings::active()) {
+            return false;
+        }
+
         // Existing datetime columns are retained, but dates no longer restrict sales.
         $time = now()->format('H:i:s');
         $from = $this->available_from?->format('H:i:s');
@@ -234,6 +246,10 @@ class Product extends Model
 
     public function getImageUrlAttribute(): ?string
     {
+        if (! $this->image_path && $this->product_type === self::TYPE_LIMITED_SPECIAL && preg_match('/^LP[1-5]$/', $this->code)) {
+            return asset("images/lucky-spin/{$this->code}.webp");
+        }
+
         if (! $this->image_path) {
             return null;
         }

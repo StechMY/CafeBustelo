@@ -25,7 +25,7 @@ class RedPacketPrizeResource extends Resource
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
-        return __('filament.platform_management');
+        return __('filament.activities_and_rewards');
     }
 
     public static function getModelLabel(): string

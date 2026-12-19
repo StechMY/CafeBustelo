@@ -14,6 +14,7 @@ class CalculatorController extends Controller
     {
         $products = Product::query()
             ->where('status', 'active')
+            ->when(! \App\Services\Settings\LuckySpinSettings::active(), fn ($query) => $query->where('product_type', '!=', Product::TYPE_LIMITED_SPECIAL))
             ->orderBy('sort_order')
             ->orderBy('price')
             ->get();

@@ -53,6 +53,7 @@ class ProductForm
                                 Select::make('product_type')
                                     ->label(__('filament.product_type'))
                                     ->options(Product::typeOptions())
+                                    ->live()
                                     ->default(Product::TYPE_NORMAL)
                                     ->required()
                                     ->native(false),
@@ -164,6 +165,7 @@ class ProductForm
                                     ->helperText(__('filament.sold_quantity_help')),
 
                                 Select::make('min_vip_level')
+                                    ->hidden(fn (callable $get) => $get('product_type') === Product::TYPE_LIMITED_SPECIAL)
                                     ->label(__('filament.min_vip_level'))
                                     ->options(fn() => VipLevel::query()->orderBy('level')->pluck('name', 'level'))
                                     ->placeholder(__('filament.no_vip_level_requirement'))
@@ -190,6 +192,7 @@ class ProductForm
                                     ->step('0.01'),
 
                                 TextInput::make('max_purchase_per_user')
+                                    ->hidden(fn (callable $get) => $get('product_type') === Product::TYPE_LIMITED_SPECIAL)
                                     ->label(__('filament.max_purchase_per_user'))
                                     ->numeric()
                                     ->required()

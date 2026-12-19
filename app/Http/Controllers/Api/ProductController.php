@@ -25,7 +25,8 @@ class ProductController extends Controller
 
         return ApiResponse::success([
             'coupons' => PurchaseCoupon::query()->availableTo($request->user())
-                ->orderByDesc('discount_percent')->get(['id', 'discount_percent']),
+                ->orderByDesc('discount_percent')->get(['id', 'discount_percent', 'lucky_spin_draw_id'])
+                ->map(fn (PurchaseCoupon $coupon) => $coupon->only('id', 'discount_percent') + ['all_products' => (bool) $coupon->lucky_spin_draw_id]),
             'tabs' => $catalog['productTypeTabs'],
             'products_by_type' => $catalog['productsByType']
                 ->map(fn ($products) => $products

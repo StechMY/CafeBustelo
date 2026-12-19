@@ -71,6 +71,7 @@ return [
         'normal' => 'Thông thường',
         'upgrade_day' => 'Ngày nâng cấp',
         'limited_time' => 'Thời gian giới hạn',
+        'limited_special' => 'Sản phẩm đặc biệt giới hạn',
         'invite_day' => 'Ngày mời bạn',
         'weekend_special' => 'Cuối tuần bùng nổ',
         'hourly' => 'Theo giờ',

@@ -70,6 +70,7 @@ return [
         'normal' => 'Normal',
         'upgrade_day' => 'Upgrade Day',
         'limited_time' => 'Limited Time',
+        'limited_special' => 'Limited Special Products',
         'invite_day' => 'Invite Day',
         'weekend_special' => 'Crazy Weekend',
         'hourly' => 'Hourly',

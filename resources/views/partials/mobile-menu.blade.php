@@ -22,6 +22,9 @@
                 ['label' => __('navigation.team'), 'route' => 'my-team.index', 'icon' => 'team'],
                 ['label' => __('navigation.salary'), 'route' => 'salary.index', 'icon' => 'salary'],
                 ['label' => __('navigation.bonus_code'), 'route' => 'bonus-codes.index', 'icon' => 'bonus'],
+                ...(\App\Services\Settings\LuckySpinSettings::active() ? [
+                    ['label' => __('lucky_spin.title'), 'route' => 'lucky-spin.index', 'icon' => 'bonus'],
+                ] : []),
                 ...(app(\App\Services\RedPacketService::class)->isActiveAt() ? [
                     ['label' => __('red_packet.title'), 'route' => 'red-packet.index', 'icon' => 'email'],
                 ] : []),

@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\WithdrawController;
 use App\Http\Controllers\GoldenEggController;
 use App\Http\Controllers\TreasureChestController;
 use App\Http\Controllers\RedPacketController;
+use App\Http\Controllers\LuckySpinController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('internal/v1')
@@ -59,6 +60,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::get('/golden-egg', [GoldenEggController::class, 'index'])->name('golden-egg.index');
         Route::get('/treasure-chest', [TreasureChestController::class, 'index'])->name('treasure-chest.index');
         Route::get('/red-packet', [RedPacketController::class, 'index'])->name('red-packet.index');
+        Route::get('/lucky-spin', [LuckySpinController::class, 'index'])->name('lucky-spin.index');
+        Route::post('/lucky-spin/draw', [LuckySpinController::class, 'draw'])->middleware('throttle:30,1')->name('lucky-spin.draw');
         Route::get('/red-packet/history', [RedPacketController::class, 'history'])->name('red-packet.history');
         Route::post('/red-packet/draw', [RedPacketController::class, 'draw'])->middleware('throttle:30,1')->name('red-packet.draw');
         Route::get('/treasure-chest/history', [TreasureChestController::class, 'history'])->name('treasure-chest.history');

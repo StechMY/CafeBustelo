@@ -22,6 +22,7 @@ class ProductInfolist
                         Grid::make(3)
                             ->schema([
                                 ImageEntry::make('image_path')
+                                    ->defaultImageUrl(fn ($record) => $record->image_url)
                                     ->label(__('filament.image'))
                                     ->disk('do_spaces')
                                     ->height(180)
@@ -63,6 +64,7 @@ class ProductInfolist
                                     ->label(__('filament.price'))
                                     ->prefix(config('app.currency') . " "),
                                 TextEntry::make('max_purchase_per_user')
+                                    ->formatStateUsing(fn ($record) => $record->maxPurchasePerUser() ?? '∞')
                                     ->label(__('filament.max_purchase_per_user')),
 
                                 TextEntry::make('min_vip_level')

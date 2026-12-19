@@ -31,6 +31,7 @@ return [
     'no_transactions_desc' => 'Your points history will appear here.',
     'types' => [
         'upgrade_day_purchase' => 'Upgrade Day Purchase',
+        'lp_purchase' => 'LP purchase',
         'invite_day_register' => 'Invite Day Register',
         'invite_day_first_purchase' => 'Invite Day First Purchase Reward',
         'redeem_cash' => 'Redeem Cash',

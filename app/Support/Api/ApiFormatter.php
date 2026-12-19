@@ -126,7 +126,7 @@ class ApiFormatter
                 ->count()
             : 0;
         $maxPurchase = $product->maxPurchasePerUser();
-        $limitReached = $purchaseCount >= $maxPurchase;
+        $limitReached = $maxPurchase !== null && $purchaseCount >= $maxPurchase;
         $isPurchasableNow = $product->isPurchasableNow();
         $meetsVipLevelRequirement = $product->meetsVipLevelRequirement($user);
 
@@ -165,7 +165,7 @@ class ApiFormatter
             'is_purchasable_now' => $isPurchasableNow,
             'user_purchase_count' => $purchaseCount,
             'max_purchase_per_user' => $maxPurchase,
-            'min_vip_level' => $product->min_vip_level,
+            'min_vip_level' => $product->product_type === Product::TYPE_LIMITED_SPECIAL ? null : $product->min_vip_level,
             'meets_vip_level_requirement' => $meetsVipLevelRequirement,
             'limit_reached' => $limitReached,
             'can_afford_recharge' => $rechargeBalance >= $price,

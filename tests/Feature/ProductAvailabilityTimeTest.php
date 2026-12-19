@@ -124,6 +124,29 @@ class ProductAvailabilityTimeTest extends TestCase
         $this->assertDatabaseCount('wallet_transactions', 2);
     }
 
+    public function test_available_lp_products_get_a_separate_catalog_tab_from_limited_time_products(): void
+    {
+        \App\Models\Setting::setValue('lucky_spin', json_encode([
+            'enabled' => true, 'starts_at' => '2026-09-30 14:00:00', 'ends_at' => '2026-09-30 18:00:00',
+        ]));
+        $limited = $this->product();
+        $limited->update(['product_type' => Product::TYPE_LIMITED_TIME]);
+        $lp = $limited->replicate();
+        $lp->fill(['code' => 'LP1', 'name' => 'LP1', 'product_type' => Product::TYPE_LIMITED_SPECIAL])->save();
+        $buyer = $this->buyer();
+
+        $this->assertSame('Limited Special Products', Product::typeOptions()[Product::TYPE_LIMITED_SPECIAL]);
+        $this->actingAs($buyer)->get('/products')->assertOk()->assertSee('Limited Special Products')->assertSee('Limited Time');
+        Sanctum::actingAs($buyer);
+        $this->getJson('/api/v1/app-config')->assertJsonPath('data.product_type_labels.limited_special', 'Limited Special Products');
+        $this->getJson('/api/v1/products')->assertOk()->assertJsonCount(2, 'data.tabs')
+            ->assertJsonFragment(['key' => 'limited_special', 'label' => 'Limited Special Products', 'count' => 1]);
+
+        $lp->update(['available_from' => '2030-01-01 16:00:00']);
+        $this->getJson('/api/v1/products')->assertJsonCount(1, 'data.tabs')
+            ->assertJsonPath('data.tabs.0.key', 'limited_time');
+    }
+
     public function test_weekday_and_daily_limit_are_not_reset_by_changing_the_opening_time(): void
     {
         $product = $this->product();

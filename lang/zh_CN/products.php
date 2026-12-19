@@ -70,6 +70,7 @@ return [
         'normal' => '普通产品',
         'upgrade_day' => '升级日产品',
         'limited_time' => '限时产品',
+        'limited_special' => '限时特别产品（LP）',
         'invite_day' => '邀请日产品',
         'weekend_special' => '疯狂周末',
         'hourly' => '小时产品',

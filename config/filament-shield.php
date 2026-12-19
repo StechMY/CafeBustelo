@@ -235,6 +235,9 @@ return [
         'prefix' => 'view',
         'exclude' => [
             Dashboard::class,
+            \App\Filament\Pages\LuckySpinPrizes::class,
+            \App\Filament\Pages\LuckySpinIssuanceRecords::class,
+            \App\Filament\Pages\LuckySpinDrawRecords::class,
             \App\Filament\Pages\AdminActivityLogs::class,
             \App\Filament\Pages\RedPacketIssuanceRecords::class,
             \App\Filament\Pages\TreasureKeyIssuanceRecords::class,
@@ -279,6 +282,7 @@ return [
         'RestoreLogin:TeamTransfer' => 'Restore Login For Assigned Members',
         'Manage:GoldenEgg' => 'Manage Golden Egg Activity',
         'Manage:RedPacket' => 'Manage Red Packet Activity',
+        'Manage:LuckySpin' => 'Manage Lucky Spin Activity',
         'Audit:Recharge' => 'Audit Recharge',
         'ReverseApproval:Recharge' => 'Reverse Manual Recharge Approval',
         'Audit:Withdraw' => 'Audit Withdraw',

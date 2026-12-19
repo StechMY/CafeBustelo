@@ -82,7 +82,7 @@ class ProductPurchaseService
 
             $maxPurchase = $lockedProduct->maxPurchasePerUser();
 
-            if ($purchasedCount >= $maxPurchase) {
+            if ($maxPurchase !== null && $purchasedCount >= $maxPurchase) {
                 throw new RuntimeException(__('products.max_purchase_limit_reached', [
                     'limit' => $maxPurchase,
                 ]));
@@ -92,14 +92,13 @@ class ProductPurchaseService
             $coupon = null;
             $price = (float) $lockedProduct->price;
             if ($couponId !== null) {
-                if (! $lockedProduct->allow_coupons) {
-                    throw new RuntimeException(__('golden_egg.product_coupons_disabled'));
-                }
-
                 $coupon = PurchaseCoupon::query()->availableTo($user)
                     ->whereKey($couponId)->lockForUpdate()->first();
                 if (! $coupon) {
                     throw new RuntimeException(__('golden_egg.invalid_coupon'));
+                }
+                if (! $lockedProduct->allow_coupons && ! $coupon->lucky_spin_draw_id) {
+                    throw new RuntimeException(__('golden_egg.product_coupons_disabled'));
                 }
                 $price = $coupon->discountedPrice($lockedProduct->price);
             }
@@ -162,7 +161,13 @@ class ProductPurchaseService
                 $lockedProduct->increment('sold_quantity');
             }
 
-            $this->pointService->giveUpgradeDayPurchasePoints($user, $userProduct);
+            if ($lockedProduct->product_type === Product::TYPE_LIMITED_SPECIAL) {
+                if ($userProduct->extra_points_snapshot > 0) {
+                    $this->pointService->credit($user, 'lp_purchase', $userProduct->extra_points_snapshot, $userProduct, 'LP purchase');
+                }
+            } else {
+                $this->pointService->giveUpgradeDayPurchasePoints($user, $userProduct);
+            }
             $this->inviteDayBonusService->handlePurchase($user, $userProduct);
             // Temporarily disabled: first-purchase points for the direct inviter.
             // $this->pointService->giveInviteDayFirstPurchasePoints($user, $userProduct);

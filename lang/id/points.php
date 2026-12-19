@@ -31,6 +31,7 @@ return [
     'no_transactions_desc' => 'Riwayat poin Anda akan muncul di sini.',
     'types' => [
         'upgrade_day_purchase' => 'Pembelian Hari Upgrade',
+        'lp_purchase' => 'Pembelian LP',
         'invite_day_register' => 'Pendaftaran Hari Undangan',
         'invite_day_first_purchase' => 'Hadiah Pembelian Pertama Hari Undangan',
         'redeem_cash' => 'Tukar Tunai',

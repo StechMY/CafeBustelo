@@ -20,7 +20,7 @@ class RedPacketDrawResource extends Resource
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-ticket';
     protected static ?int $navigationSort = 28;
 
-    public static function getNavigationGroup(): string|UnitEnum|null { return __('filament.platform_management'); }
+    public static function getNavigationGroup(): string|UnitEnum|null { return __('filament.activities_and_rewards'); }
     public static function getModelLabel(): string { return __('red_packet.draw_records'); }
     public static function getPluralModelLabel(): string { return __('red_packet.draw_records'); }
 

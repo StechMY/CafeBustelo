@@ -47,6 +47,7 @@ return [
     'product_type_normal' => 'Normal',
     'product_type_upgrade_day' => 'Hari Peningkatan',
     'product_type_limited_time' => 'Waktu Terbatas',
+    'product_type_limited_special' => 'Produk Spesial Terbatas',
     'product_type_invite_day' => 'Hari Undangan',
     'product_type_hourly' => 'Per Jam',
     'amount' => 'Jumlah',

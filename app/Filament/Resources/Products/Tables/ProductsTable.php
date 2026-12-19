@@ -25,6 +25,7 @@ class ProductsTable
         return $table
             ->columns([
                 ImageColumn::make('image_path')
+                    ->defaultImageUrl(fn (Product $record) => $record->image_url)
                     ->label(__('filament.image'))
                     ->disk('do_spaces')
                     ->square()
@@ -43,6 +44,7 @@ class ProductsTable
                     ->sortable(),
 
                 TextColumn::make('max_purchase_per_user')
+                    ->formatStateUsing(fn (Product $record) => $record->maxPurchasePerUser() ?? '∞')
                     ->label(__('filament.max_purchase_per_user'))
                     ->sortable(),
 

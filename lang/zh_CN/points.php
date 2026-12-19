@@ -31,6 +31,7 @@ return [
     'no_transactions_desc' => '你的积分记录会显示在这里。',
     'types' => [
         'upgrade_day_purchase' => '升级日购买',
+        'lp_purchase' => 'LP 产品购买',
         'invite_day_register' => '邀请日注册',
         'invite_day_first_purchase' => '邀请日首购奖励',
         'redeem_cash' => '兑换现金',

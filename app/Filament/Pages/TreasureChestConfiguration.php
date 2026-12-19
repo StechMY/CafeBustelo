@@ -44,7 +44,7 @@ class TreasureChestConfiguration extends Page
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
-        return __('filament.platform_management');
+        return __('filament.activities_and_rewards');
     }
 
     public function getTitle(): string

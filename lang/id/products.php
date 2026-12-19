@@ -71,6 +71,7 @@ return [
         'normal' => 'Normal',
         'upgrade_day' => 'Hari Upgrade',
         'limited_time' => 'Waktu Terbatas',
+        'limited_special' => 'Produk Spesial Terbatas',
         'invite_day' => 'Hari Undangan',
         'weekend_special' => 'Akhir Pekan Gila',
         'hourly' => 'Per Jam',

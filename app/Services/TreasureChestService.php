@@ -187,6 +187,10 @@ class TreasureChestService
 
     private function purchaseKeys(UserProduct $purchase, array $products): int
     {
+        if ($purchase->product_type_snapshot === Product::TYPE_LIMITED_SPECIAL) {
+            return 0;
+        }
+
         $code = strtoupper(str_replace('-', '', $purchase->meta['product_code_snapshot'] ?? ''));
         // An explicitly configured product takes precedence over a weekend price fallback.
         foreach ($products as $product) {

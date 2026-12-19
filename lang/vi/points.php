@@ -31,6 +31,7 @@ return [
     'no_transactions_desc' => 'Lịch sử điểm của bạn sẽ hiển thị tại đây.',
     'types' => [
         'upgrade_day_purchase' => 'Mua hàng ngày nâng cấp',
+        'lp_purchase' => 'Mua sản phẩm LP',
         'invite_day_register' => 'Đăng ký ngày mời bạn',
         'invite_day_first_purchase' => 'Thưởng mua lần đầu ngày mời bạn',
         'redeem_cash' => 'Quy đổi tiền mặt',

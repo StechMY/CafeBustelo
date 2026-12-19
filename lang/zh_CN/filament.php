@@ -505,6 +505,7 @@ return [
     'product_type_normal' => '普通产品',
     'product_type_upgrade_day' => '升级日产品',
     'product_type_limited_time' => '限时产品',
+    'product_type_limited_special' => '限时特别产品（LP）',
     'product_type_invite_day' => '邀请日产品',
     'product_type_weekend_special' => '疯狂周末',
     'product_type_hourly' => '小时产品',

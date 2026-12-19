@@ -21,6 +21,7 @@ use App\Http\Controllers\TreasureChestController;
 use App\Http\Controllers\RedPacketController;
 use App\Http\Controllers\HumanGateController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\LuckySpinController;
 use App\Http\Controllers\MyTeamController;
 use App\Http\Controllers\PaymentGateway\Qc168CallbackController;
 use App\Http\Controllers\PaymentGateway\Qc168WithdrawalCallbackController;
@@ -67,6 +68,16 @@ use Illuminate\Support\Facades\Route;
 // });
 
 Route::redirect('/', '/dashboard');
+
+if (app()->environment('local', 'testing')) {
+    Route::get('/preview/lucky-spin/{locale?}', function (?string $locale = null) {
+        if ($locale) {
+            app()->setLocale($locale);
+        }
+
+        return view('lucky-spin.index');
+    })->whereIn('locale', ['en', 'vi', 'zh_CN', 'id'])->name('lucky-spin.preview');
+}
 
 Route::post('/payment-gateway/ydpay/deposit/callback', \App\Http\Controllers\PaymentGateway\YdPayCallbackController::class)
     ->middleware('throttle:120,1')->name('payment-gateway.ydpay.deposit.callback');
@@ -129,6 +140,8 @@ Route::middleware(['auth', 'customer.not-suspended'])->group(function (): void {
         ->name('products.index');
 
     Route::get('/golden-egg', [GoldenEggController::class, 'index'])->name('golden-egg.index');
+    Route::get('/lucky-spin', [LuckySpinController::class, 'index'])->name('lucky-spin.index');
+    Route::post('/lucky-spin/draw', [LuckySpinController::class, 'draw'])->middleware('throttle:30,1')->name('lucky-spin.draw');
     Route::get('/treasure-chest', [TreasureChestController::class, 'index'])->name('treasure-chest.index');
     Route::get('/red-packet', [RedPacketController::class, 'index'])->name('red-packet.index');
     Route::get('/red-packet/history', [RedPacketController::class, 'history'])->name('red-packet.history');

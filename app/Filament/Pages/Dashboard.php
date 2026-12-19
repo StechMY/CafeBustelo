@@ -259,6 +259,7 @@ class Dashboard extends BaseDashboard
         ];
 
         $activityActions = [
+            \App\Filament\Actions\LuckySpinSettingsAction::make('luckySpinSettings'),
             \App\Filament\Actions\RedPacketSettingsAction::make('redPacketSettings'),
             TreasureChestSettingsAction::make('treasureChestSettings'),
             Action::make('goldenEggSettings')

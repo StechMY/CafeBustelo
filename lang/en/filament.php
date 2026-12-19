@@ -505,6 +505,7 @@ return [
     'product_type_normal' => 'Normal',
     'product_type_upgrade_day' => 'Upgrade Day',
     'product_type_limited_time' => 'Limited Time',
+    'product_type_limited_special' => 'Limited Special Products',
     'product_type_invite_day' => 'Invite Day',
     'product_type_weekend_special' => 'Crazy Weekend',
     'product_type_hourly' => 'Hourly',

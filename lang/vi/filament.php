@@ -47,6 +47,7 @@ return [
     'product_type_normal' => 'Thông thường',
     'product_type_upgrade_day' => 'Ngày nâng cấp',
     'product_type_limited_time' => 'Giới hạn thời gian',
+    'product_type_limited_special' => 'Sản phẩm đặc biệt giới hạn',
     'product_type_invite_day' => 'Ngày mời',
     'product_type_hourly' => 'Theo giờ',
     'amount' => 'Số tiền',

@@ -8,6 +8,7 @@
         $inviteUrl = url('/register?ref=' . $user->referral_code);
         $showTreasureChest = app(\App\Services\TreasureChestService::class)->isActiveAt($now);
         $showRedPacket = app(\App\Services\RedPacketService::class)->isActiveAt($now);
+        $showLuckySpin = \App\Services\Settings\LuckySpinSettings::active();
         $showGoldenEgg = \App\Models\Setting::bool(\App\Services\GoldenEggService::SETTING_ENABLED);
     @endphp
 
@@ -102,8 +103,15 @@
                     </div>
                 </div>
             </div>
-            @if ($showTreasureChest || $showGoldenEgg || $showRedPacket)
+            @if ($showTreasureChest || $showGoldenEgg || $showRedPacket || $showLuckySpin)
             <div class="dashboard-activities">
+                @if ($showLuckySpin)
+                    <a href="{{ route('lucky-spin.index') }}" class="lucky-spin-banner">
+                        <small>{{ __('lucky_spin.gala') }}</small>
+                        <strong>{{ __('lucky_spin.title') }}</strong>
+                        <span>{{ __('lucky_spin.spin') }} &rarr;</span>
+                    </a>
+                @endif
                 @if ($showRedPacket)
                 <a href="{{ route('red-packet.index') }}" class="rp-dashboard-entry"><strong>{{ __('red_packet.title') }}</strong><small>{{ __('red_packet.intro') }}</small><span>{{ __('red_packet.open') }}</span></a>
                 @endif
