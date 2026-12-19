@@ -6,6 +6,8 @@ return [
     'home' => 'Trang chủ',
     'sound' => 'Hiệu ứng âm thanh',
     'history' => 'Lịch sử quay',
+    'no_grants' => 'Chưa có giao dịch nạp tiền đủ điều kiện',
+    'no_draws' => 'Chưa có kết quả quay',
     'empty' => 'Quay thử để xem kết quả tại đây.',
     'spin' => 'Quay',
     'spinning' => 'Đang quay…',

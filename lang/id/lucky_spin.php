@@ -6,6 +6,8 @@ return [
     'home' => 'Beranda',
     'sound' => 'Efek suara',
     'history' => 'Riwayat putaran',
+    'no_grants' => 'Belum ada isi ulang yang memenuhi syarat',
+    'no_draws' => 'Belum ada hasil putaran',
     'empty' => 'Coba putar untuk melihat hasilnya di sini.',
     'spin' => 'Putar',
     'spinning' => 'Berputar…',

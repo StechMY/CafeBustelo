@@ -56,6 +56,7 @@ class LuckySpinIssuanceRecords extends Page implements HasTable
             ->selectSub(LuckySpinDraw::selectRaw('count(*)')->whereColumn('user_id', 'users.id')->where('is_virtual', false), 'spent');
 
         return $table->query(FilamentSupportScope::applyToUsersQuery($users))
+            ->emptyStateHeading(__('lucky_spin.no_grants'))
             ->defaultSort('last_paid', 'desc')
             ->columns([
                 TextColumn::make('username')->label(__('filament.username'))->searchable()->color('primary')

@@ -6,6 +6,8 @@ return [
     'home' => 'Home',
     'sound' => 'Sound effects',
     'history' => 'Spin history',
+    'no_grants' => 'No qualifying top-ups yet',
+    'no_draws' => 'No spins yet',
     'empty' => 'Try a spin to see your results here.',
     'spin' => 'Spin',
     'spinning' => 'Spinning…',

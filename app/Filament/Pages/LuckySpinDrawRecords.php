@@ -45,6 +45,7 @@ class LuckySpinDrawRecords extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table->query(FilamentSupportScope::applyToUserOwnedQuery(LuckySpinDraw::query()))
+            ->emptyStateHeading(__('lucky_spin.no_draws'))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('user.username')->label(__('filament.username'))->searchable(),

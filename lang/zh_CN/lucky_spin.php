@@ -6,6 +6,8 @@ return [
     'home' => '返回首页',
     'sound' => '音效',
     'history' => '转盘记录',
+    'no_grants' => '暂无符合条件的充值记录',
+    'no_draws' => '暂无转盘中奖记录',
     'empty' => '试转后，结果会显示在这里。',
     'spin' => '试转',
     'spinning' => '转动中…',

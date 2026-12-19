@@ -161,6 +161,8 @@ class LuckySpinTest extends TestCase
             ])->assertHasNoActionErrors();
         $this->assertTrue(Spin::active());
         Livewire::test(LuckySpinPrizes::class)->call('save')->assertHasNoFormErrors();
+        Livewire::test(LuckySpinIssuanceRecords::class)->assertSee(__('lucky_spin.no_grants'));
+        Livewire::test(LuckySpinDrawRecords::class)->assertSee(__('lucky_spin.no_draws'));
         $this->deposit(60000000, '2026-12-19 15:10:00');
         app(LuckySpinService::class)->draw($this->buyer, Str::uuid());
         $page = Livewire::test(LuckySpinIssuanceRecords::class)->searchTable('wheelbuyer')
