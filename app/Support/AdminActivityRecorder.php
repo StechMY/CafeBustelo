@@ -22,7 +22,7 @@ class AdminActivityRecorder
         'order_status', 'withdraw_status', 'payout_status', 'reviewed_by', 'approval_mode',
         'daily_income', 'duration_days', 'claim_interval_hours', 'total_claims', 'extra_points',
         'daily_limit', 'stock_quantity', 'sold_quantity', 'max_purchase_per_user', 'min_vip_level',
-        'allow_coupons', 'product_type', 'available_days', 'available_from', 'available_until',
+        'allow_coupons', 'product_type', 'available_days', 'start_date', 'end_date', 'available_from', 'available_until',
         'invite_bonus', 'upgrade_bonus', 'discount_percent', 'weight', 'stock', 'deleted_at',
     ];
 

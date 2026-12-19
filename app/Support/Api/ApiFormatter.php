@@ -152,6 +152,8 @@ class ApiFormatter
             'extra_points' => (int) ($product->extra_points ?? 0),
             'available_days' => $product->available_days ?: [],
             'available_days_label' => self::availableDaysLabel($product),
+            'start_date' => $product->start_date?->toDateString(),
+            'end_date' => $product->end_date?->toDateString(),
             'available_from' => $product->available_from?->format('H:i:s'),
             'available_until' => $product->available_until?->format('H:i:s'),
             'available_until_label' => $product->available_until?->format('H:i'),

@@ -37,6 +37,8 @@ class Product extends Model
         'code',
         'product_type',
         'available_days',
+        'start_date',
+        'end_date',
         'available_from',
         'available_until',
         'stock_quantity',
@@ -72,6 +74,8 @@ class Product extends Model
             'max_purchase_per_user' => 'integer',
             'min_vip_level' => 'integer',
             'available_days' => 'array',
+            'start_date' => 'date:Y-m-d',
+            'end_date' => 'date:Y-m-d',
             'available_from' => 'datetime',
             'available_until' => 'datetime',
             'stock_quantity' => 'integer',
@@ -185,8 +189,15 @@ class Product extends Model
             return false;
         }
 
-        // Existing datetime columns are retained, but dates no longer restrict sales.
-        $time = now()->format('H:i:s');
+        $now = now(config('app.timezone'));
+        $today = $now->toDateString();
+        if (($this->start_date && $today < $this->start_date->toDateString())
+            || ($this->end_date && $today > $this->end_date->toDateString())) {
+            return false;
+        }
+
+        // The legacy datetime fields only define the recurring daily window.
+        $time = $now->format('H:i:s');
         $from = $this->available_from?->format('H:i:s');
         $until = $this->available_until?->format('H:i:s');
 

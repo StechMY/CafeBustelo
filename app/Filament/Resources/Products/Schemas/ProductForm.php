@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Products\Schemas;
 use App\Models\Product;
 use App\Models\VipLevel;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Placeholder;
@@ -118,10 +119,20 @@ class ProductForm
                     ]),
 
                 Section::make(__('filament.product_availability'))
-                    ->description(__('filament.product_availability_desc'))
+                    ->description(__('filament.product_availability_desc', ['timezone' => config('app.timezone')]))
                     ->schema([
                         Grid::make(2)
                             ->schema([
+                                DatePicker::make('start_date')
+                                    ->label(__('filament.start_date'))
+                                    ->nullable(),
+
+                                DatePicker::make('end_date')
+                                    ->label(__('filament.end_date'))
+                                    ->nullable()
+                                    ->afterOrEqual(fn (callable $get) => filled($get('start_date')) ? 'start_date' : null)
+                                    ->validationMessages(['after_or_equal' => __('filament.product_date_order')]),
+
                                 TimePicker::make('available_from')
                                     ->label(__('filament.available_from'))
                                     ->format('Y-m-d H:i:s')

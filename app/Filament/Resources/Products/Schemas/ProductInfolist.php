@@ -51,6 +51,16 @@ class ProductInfolist
                                         TextEntry::make('sort_order')
                                             ->label(__('filament.sort_order'))
                                             ->numeric(),
+
+                                        TextEntry::make('start_date')
+                                            ->label(__('filament.start_date'))
+                                            ->date('Y-m-d')
+                                            ->placeholder(__('filament.unlimited')),
+
+                                        TextEntry::make('end_date')
+                                            ->label(__('filament.end_date'))
+                                            ->date('Y-m-d')
+                                            ->placeholder(__('filament.unlimited')),
                                     ])
                                     ->columnSpan(2),
                             ]),

@@ -85,6 +85,52 @@ class ProductAvailabilityTimeTest extends TestCase
         ];
     }
 
+    public function test_sale_dates_are_inclusive_and_bound_overnight_hours_to_the_selected_days(): void
+    {
+        $product = new Product(['start_date' => '2026-10-01', 'end_date' => '2026-10-01']);
+        foreach ([
+            '2026-09-30 23:59:59' => false,
+            '2026-10-01 00:00:00' => true,
+            '2026-10-01 23:59:59' => true,
+            '2026-10-02 00:00:00' => false,
+        ] as $now => $expected) {
+            $this->travelTo(Carbon::parse($now));
+            $this->assertSame($expected, $product->isWithinAvailablePeriod(), $now);
+        }
+
+        $product->fill(['available_from' => '2030-01-01 22:00:00', 'available_until' => '2020-01-01 02:00:00']);
+        $this->assertFalse($product->isWithinAvailablePeriod());
+        $product->end_date = null;
+        $this->assertTrue($product->isWithinAvailablePeriod());
+        $this->travelTo(Carbon::parse('2026-10-01 12:00:00'));
+        $this->assertFalse($product->isWithinAvailablePeriod());
+    }
+
+    public function test_product_dates_filter_web_and_api_and_block_direct_orders_without_charging(): void
+    {
+        $product = $this->product();
+        $product->update(['start_date' => '2026-10-01']);
+        $buyer = $this->buyer();
+        $this->actingAs($buyer)->get('/products')->assertOk()->assertDontSee($product->name);
+        $this->post("/products/{$product->id}/purchase", ['wallet_type' => Wallet::TYPE_RECHARGE])
+            ->assertSessionHas('error', __('products.product_not_available_now'));
+
+        Sanctum::actingAs($buyer);
+        $this->getJson('/api/v1/products')->assertJsonCount(0, 'data.items');
+        $product->update(['start_date' => null, 'end_date' => '2026-09-29']);
+        $this->postJson("/api/v1/products/{$product->id}/purchase", ['wallet_type' => Wallet::TYPE_RECHARGE])
+            ->assertStatus(400)->assertJsonPath('message', __('products.product_not_available_now'));
+        $this->assertDatabaseCount('wallet_transactions', 0);
+        $this->assertDatabaseCount('user_products', 0);
+
+        $product->update(['end_date' => '2026-09-30']);
+        $this->getJson('/api/v1/products')->assertOk()->assertJsonPath('data.items.0.start_date', null)
+            ->assertJsonPath('data.items.0.end_date', '2026-09-30')
+            ->assertJsonPath('data.items.0.available_from', '15:00:00');
+        $this->postJson("/api/v1/products/{$product->id}/purchase", ['wallet_type' => Wallet::TYPE_RECHARGE])
+            ->assertCreated();
+    }
+
     public function test_catalog_and_direct_purchases_use_the_daily_window_on_web_and_api(): void
     {
         $product = $this->product();
@@ -142,7 +188,14 @@ class ProductAvailabilityTimeTest extends TestCase
         $this->getJson('/api/v1/products')->assertOk()->assertJsonCount(2, 'data.tabs')
             ->assertJsonFragment(['key' => 'limited_special', 'label' => 'Limited Special Products', 'count' => 1]);
 
-        $lp->update(['available_from' => '2030-01-01 16:00:00']);
+        $lp->update(['start_date' => '2026-10-01']);
+        $this->getJson('/api/v1/products')->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.code', $limited->code);
+        $this->travelTo(Carbon::parse('2026-10-01 15:00:00'));
+        $this->assertFalse($lp->isPurchasableNow());
+
+        $this->travelTo(Carbon::parse('2026-09-30 15:00:00'));
+        $lp->update(['start_date' => null, 'available_from' => '2030-01-01 16:00:00']);
         $this->getJson('/api/v1/products')->assertJsonCount(1, 'data.tabs')
             ->assertJsonPath('data.tabs.0.key', 'limited_time');
     }
@@ -166,7 +219,7 @@ class ProductAvailabilityTimeTest extends TestCase
         $this->assertFalse($product->isPurchasableNow());
     }
 
-    public function test_admin_can_create_edit_and_clear_time_only_fields(): void
+    public function test_admin_can_set_and_clear_dates_independently_of_daily_times(): void
     {
         $admin = AdminUser::query()->create([
             'username' => 'time-admin', 'password' => 'password', 'status' => 'active',
@@ -177,27 +230,41 @@ class ProductAvailabilityTimeTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($admin, 'admin');
         Livewire::test(CreateProduct::class)
-            ->assertSeeHtml('type="time"')->assertDontSeeHtml('type="datetime-local"')
+            ->assertSeeHtml('type="date"')->assertSeeHtml('type="time"')->assertDontSeeHtml('type="datetime-local"')
             ->fillForm([
                 'name' => 'Daily Time Product', 'code' => 'DAILYTIME',
                 'price' => 50, 'daily_income' => 1, 'duration_days' => 10,
+                'start_date' => '2026-10-01', 'end_date' => '2026-10-01',
                 'available_from' => '15:00', 'available_until' => '18:00',
             ])->call('create')->assertHasNoFormErrors();
         $product = Product::query()->where('code', 'DAILYTIME')->firstOrFail();
+        $this->assertSame('2026-10-01', $product->start_date->toDateString());
+        $this->assertSame('2026-10-01', $product->end_date->toDateString());
         $this->assertSame('15:00:00', $product->available_from->format('H:i:s'));
         $this->assertSame('18:00:00', $product->available_until->format('H:i:s'));
 
         $product->update(['available_from' => '2020-01-01 15:00:00', 'available_until' => '2020-01-01 18:00:00']);
         Livewire::test(EditProduct::class, ['record' => $product->id])
+            ->fillForm(['end_date' => '2026-09-30'])->call('save')->assertHasFormErrors(['end_date' => 'after_or_equal']);
+
+        Livewire::test(EditProduct::class, ['record' => $product->id])
+            ->fillForm(['start_date' => '', 'end_date' => '2026-09-30'])->call('save')->assertHasNoFormErrors();
+        $this->assertNull($product->refresh()->start_date);
+        $this->assertSame('2026-09-30', $product->end_date->toDateString());
+        $this->assertSame('15:00:00', $product->available_from->format('H:i:s'));
+
+        Livewire::test(EditProduct::class, ['record' => $product->id])
             ->fillForm(['available_from' => '22:00', 'available_until' => '02:00'])
             ->call('save')->assertHasNoFormErrors();
         $product->refresh();
+        $this->assertSame('2026-09-30', $product->end_date->toDateString());
         $this->assertSame('22:00:00', $product->available_from->format('H:i:s'));
         $this->assertSame('02:00:00', $product->available_until->format('H:i:s'));
 
         Livewire::test(EditProduct::class, ['record' => $product->id])
-            ->fillForm(['available_from' => '', 'available_until' => ''])
+            ->fillForm(['available_from' => '', 'available_until' => '', 'end_date' => ''])
             ->call('save')->assertHasNoFormErrors();
+        $this->assertNull($product->fresh()->end_date);
         $this->assertNull($product->fresh()->available_from);
         $this->assertNull($product->fresh()->available_until);
     }
