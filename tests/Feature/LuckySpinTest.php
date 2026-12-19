@@ -96,12 +96,16 @@ class LuckySpinTest extends TestCase
         $this->focusPrize(3, 1);
         $this->deposit(40000000, '2026-12-19 15:10:00');
         $id = ['request_id' => (string) Str::uuid()];
-        $this->actingAs($this->buyer)->get('/lucky-spin')->assertOk()->assertSee('5,000,000 VND')->assertDontSee('Preview only');
+        $this->actingAs($this->buyer)->get('/lucky-spin')->assertOk()->assertSee('5,000,000 VND')
+            ->assertSeeHtml('id="remaining">2</b>')->assertDontSee(__('lucky_spin.preview'));
         $this->postJson('/lucky-spin/draw', $id)->assertOk()->assertJsonPath('data.slot', 3)->assertJsonPath('data.progress.remaining', 1);
         $this->postJson('/lucky-spin/draw', $id)->assertOk()->assertJsonPath('data.progress.remaining', 1);
         $this->postJson('/lucky-spin/draw', ['request_id' => Str::uuid()])->assertStatus(409);
         $this->assertDatabaseHas('wallets', ['type' => Wallet::TYPE_WITHDRAWABLE, 'balance' => 5000000]);
         $this->buyer->update(['is_virtual' => true]);
+        $demo = $this->get('/lucky-spin')->assertOk()->assertSee(__('lucky_spin.preview'))->assertDontSee('∞');
+        $this->assertMatchesRegularExpression('~id="remaining">([1-9]|10)</b>~', $demo->getContent());
+        $this->postJson('/lucky-spin/draw', ['request_id' => Str::uuid()])->assertOk()->assertJsonPath('data.progress.remaining', null);
         $service = app(LuckySpinService::class);
         foreach (range(1, 3) as $i) {
             $this->assertTrue($service->draw($this->buyer, Str::uuid())->is_virtual);

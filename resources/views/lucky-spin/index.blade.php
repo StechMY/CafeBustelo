@@ -98,7 +98,7 @@
     <footer>
         <p id="status" role="status"></p>
         @unless($preview)
-            <div class="balance">{{ __('lucky_spin.remaining') }} <b id="remaining">{{ $progress['remaining'] ?? '∞' }}</b></div>
+            <div class="balance">{{ __('lucky_spin.remaining') }} <b id="remaining">{{ $virtual ? random_int(1, 10) : $progress['remaining'] }}</b></div>
             @unless($virtual)
                 <p class="progress">{{ __('lucky_spin.total') }} <b>{{ number_format($progress['total']) }} ₫</b> ·
                     {{ __('lucky_spin.next') }} <b>{{ number_format($progress['next']) }} ₫</b></p>

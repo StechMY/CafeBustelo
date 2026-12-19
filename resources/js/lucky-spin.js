@@ -130,7 +130,13 @@ async function startSpin() {
         faces[stop].querySelector('.art').className = prizes[stop].querySelector('.art').className = 'art ' + art;
         faces[stop].querySelector('b').textContent = label;
         prizes[stop].querySelector('strong').textContent = name;
-        remaining.textContent = draw.progress.remaining ?? '∞';
+        if (draw.progress.remaining === null) {
+            // Demo spins are unlimited. Show a different number from 1 to 10 each time.
+            const jump = Math.floor(Math.random() * 9) + 1;
+            remaining.textContent = (Number(remaining.textContent) - 1 + jump) % 10 + 1;
+        } else {
+            remaining.textContent = draw.progress.remaining;
+        }
     }
     const target = (360 - stop * step) % 360;
     const travel = 360 * 4 + (target - rotation + 360) % 360;
