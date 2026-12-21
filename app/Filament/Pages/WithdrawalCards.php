@@ -8,6 +8,7 @@ use App\Services\WithdrawalCardService;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
@@ -53,9 +54,12 @@ class WithdrawalCards extends Page implements HasTable
     public function getSubheading(): string
     {
         $rules = WithdrawalCardService::rules();
+        $schedule = WithdrawalCardService::schedule();
 
         return __('withdrawal_cards.schedule', [
-            'start' => WithdrawalCardService::START,
+            'switch' => $schedule['enabled'] ? __('withdrawal_cards.on') : __('withdrawal_cards.off'),
+            'start' => $schedule['starts_at'],
+            'end' => $schedule['ends_at'] ? __('withdrawal_cards.end_at', ['time' => $schedule['ends_at']]) : __('withdrawal_cards.no_end'),
             'minimum' => number_format($rules['minimum']),
             'limit' => number_format($rules['daily_limit']),
         ]).' '.__('withdrawal_cards.settings_help')
@@ -65,6 +69,21 @@ class WithdrawalCards extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('schedule')->label(__('withdrawal_cards.schedule_title'))->icon('heroicon-o-calendar-days')
+                ->authorize(fn () => static::canAccess())
+                ->modalDescription(__('withdrawal_cards.schedule_help'))
+                ->fillForm(fn () => WithdrawalCardService::schedule())
+                ->schema([
+                    Toggle::make('enabled')->label(__('withdrawal_cards.enable_sales')),
+                    DateTimePicker::make('starts_at')->label(__('withdrawal_cards.starts_at'))->required()
+                        ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false),
+                    DateTimePicker::make('ends_at')->label(__('withdrawal_cards.ends_at'))->nullable()->after('starts_at')
+                        ->format('Y-m-d H:i:s')->timezone(config('app.timezone'))->seconds(false),
+                ])
+                ->action(function (array $data) {
+                    WithdrawalCardService::saveSchedule($data);
+                    Notification::make()->title(__('withdrawal_cards.schedule_saved'))->success()->send();
+                }),
             Action::make('rules')->label(__('withdrawal_cards.rules'))->icon('heroicon-o-adjustments-horizontal')
                 ->authorize(fn () => static::canAccess())
                 ->modalDescription(__('withdrawal_cards.rules_help'))

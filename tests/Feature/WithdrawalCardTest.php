@@ -93,6 +93,92 @@ class WithdrawalCardTest extends TestCase
         $this->assertDatabaseCount('withdrawal_card_purchases', 0);
     }
 
+    public function test_admin_can_reschedule_opening_and_set_an_inclusive_end_minute_in_vietnam_time(): void
+    {
+        $user = $this->member();
+        $this->at('2026-12-21 10:00:00');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $admin = AdminUser::create(['username' => 'scheduler', 'password' => 'password', 'status' => 'active']);
+        $admin->givePermissionTo('Manage:WithdrawalCard');
+        $this->actingAs($admin, 'admin');
+        $schedule = ['enabled' => true, 'starts_at' => '2026-12-23 17:30:00', 'ends_at' => '2026-12-23 23:59:00'];
+        Livewire::test(WithdrawalCards::class)->assertSee('2026-12-22 15:00')
+            ->assertSee(__('withdrawal_cards.no_end'))
+            ->callAction('schedule', ['enabled' => true, 'starts_at' => $schedule['starts_at'], 'ends_at' => '2026-12-23 16:00:00'])
+            ->assertHasActionErrors(['ends_at']);
+        Livewire::test(WithdrawalCards::class)->callAction('schedule', $schedule)
+            ->assertHasNoActionErrors()->assertSee('2026-12-23 17:30')->assertSee('2026-12-23 23:59');
+        Livewire::test(WithdrawalCards::class)->callAction('rules', ['minimum' => 50000, 'daily_limit' => 250000])
+            ->assertHasNoActionErrors();
+
+        $this->actingAs($user, 'web');
+        $this->at('2026-12-23 17:29:59');
+        $this->get('/withdraw')->assertDontSee('/withdrawal-cards');
+        $this->assertNull(WithdrawalCardService::quota($user));
+        $this->at('2026-12-23 17:30:00');
+        $this->get('/withdraw')->assertSee('/withdrawal-cards');
+        $this->assertEquals(250000, WithdrawalCardService::quota($user)['remaining']);
+        $this->at('2026-12-23 23:59:59');
+        $this->buy(WithdrawalCard::first())->assertSessionHas('success');
+        $this->at('2026-12-24 00:00:00');
+        $this->get('/withdraw/create')->assertOk()->assertSee(__('withdrawal_cards.my_cards'))->assertSee(route('contact.index'));
+        $this->get('/withdrawal-cards')->assertOk()->assertSee('green.webp')->assertDontSee('red.webp')->assertDontSee('/purchase');
+        $this->buy(WithdrawalCard::where('code', 'red')->first())->assertNotFound();
+        Sanctum::actingAs($user);
+        $this->getJson('/api/v1/withdrawal-cards')->assertOk()->assertJsonCount(1, 'data.cards')
+            ->assertJsonPath('data.cards.0.code', 'green');
+        $this->getJson('/api/v1/withdraw')->assertJsonPath('data.self_service.sales_open', false)
+            ->assertJsonPath('data.self_service.daily_limit', 2000000);
+        $this->assertDatabaseCount('wallet_transactions', 1);
+        $this->assertDatabaseCount('withdrawal_card_purchases', 1);
+        $this->postJson('/api/v1/withdraw', ['amount' => 1500000])->assertCreated();
+        $this->actingAs($admin, 'admin');
+        Livewire::test(WithdrawalCards::class)->callAction('schedule', [
+            'enabled' => true, 'starts_at' => '2026-12-25 10:30:00', 'ends_at' => null,
+        ])->assertHasNoActionErrors();
+        $this->assertFalse(WithdrawalCardService::available());
+        $this->assertEquals(500000, WithdrawalCardService::quota($user)['remaining']);
+        $this->at('2026-12-25 10:30:00');
+        $this->assertTrue(WithdrawalCardService::available());
+        $this->assertEquals(2000000, WithdrawalCardService::quota($user)['remaining']);
+    }
+
+    public function test_master_switch_before_and_after_launch_and_clearing_the_end(): void
+    {
+        $user = $this->member();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $admin = AdminUser::create(['username' => 'switchadmin', 'password' => 'password', 'status' => 'active']);
+        $admin->givePermissionTo('Manage:WithdrawalCard');
+        $this->actingAs($admin, 'admin');
+        $this->at('2026-12-21 10:00:00');
+        Livewire::test(WithdrawalCards::class)->callAction('schedule', ['enabled' => false])
+            ->assertHasNoActionErrors();
+        $this->at('2026-12-22 15:00:01');
+        $this->assertFalse(WithdrawalCardService::available());
+        $this->assertSame(100000, WithdrawalCardService::quota($user)['daily_limit']);
+        Livewire::test(WithdrawalCards::class)->callAction('schedule', ['enabled' => true, 'ends_at' => '2026-12-22 18:00:00'])
+            ->assertHasNoActionErrors();
+        $this->assertTrue(WithdrawalCardService::available());
+        app(WithdrawService::class)->submit($user, 100000);
+        Livewire::test(WithdrawalCards::class)->callAction('schedule', ['enabled' => false])->assertHasNoActionErrors();
+        $this->assertFalse(WithdrawalCardService::available());
+        $this->assertSame(100000, WithdrawalCardService::quota($user)['daily_limit']);
+        $this->assertEquals(0, WithdrawalCardService::quota($user)['remaining']);
+        $this->actingAs($user, 'web');
+        $this->get('/withdraw')->assertOk()->assertDontSee('/withdrawal-cards');
+        $this->get('/withdrawal-cards')->assertNotFound();
+        $card = WithdrawalCard::first();
+        $this->postJson('/api/v1/withdrawal-cards/'.$card->id.'/purchase', $card->terms() + ['confirm' => true])
+            ->assertNotFound();
+        $this->assertDatabaseMissing('wallet_transactions', ['type' => 'withdrawal_card_purchase']);
+        $this->actingAs($admin, 'admin');
+        Livewire::test(WithdrawalCards::class)->callAction('schedule', ['enabled' => true, 'ends_at' => null])
+            ->assertHasNoActionErrors()->assertSee(__('withdrawal_cards.no_end'));
+        $this->assertEquals(0, WithdrawalCardService::quota($user)['remaining']);
+        $this->at('2027-01-01 00:00:00');
+        $this->assertTrue(WithdrawalCardService::available());
+    }
+
     public function test_settings_apply_to_web_and_api_and_reservations_reset_at_midnight(): void
     {
         $user = $this->member();
@@ -263,6 +349,6 @@ class WithdrawalCardTest extends TestCase
         Livewire::test(WithdrawalCards::class)
             ->assertSee(__('withdrawal_cards.names.yellow'))
             ->assertSee(__('withdrawal_cards.names.gold'))
-            ->assertSee(__('filament.lifetime'));
+            ->assertSee(__('svip.lifetime'));
     }
 }

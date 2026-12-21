@@ -6,8 +6,10 @@
     <section class="wc-page" x-data="{ selected: {{ (int) session('selectedCard', $cards->first()['id'] ?? 0) }} }">
         <a class="wc-back" href="{{ route('withdraw.index') }}"><span aria-hidden="true">←</span> {{ __('withdraw.withdraw_center') }}</a>
         <header>
-            <h1>{{ __('withdrawal_cards.title') }}</h1>
-            <div>{{ __('wallet.recharge_wallet') }} <strong>{{ number_format($balance, 2) }} VND</strong></div>
+            <h1>{{ $quota['sales_open'] ? __('withdrawal_cards.title') : __('withdrawal_cards.my_cards') }}</h1>
+            @if ($quota['sales_open'])
+                <div>{{ __('wallet.recharge_wallet') }} <strong>{{ number_format($balance, 2) }} VND</strong></div>
+            @endif
         </header>
 
         @if ($cards->isNotEmpty())
@@ -92,7 +94,7 @@
                     </article>
                 @endforeach
             </div>
-            <p class="wc-terms">{{ __('withdrawal_cards.terms') }}</p>
+            <p class="wc-terms">{{ $quota['sales_open'] ? __('withdrawal_cards.terms') : __('withdrawal_cards.sales_closed') }}</p>
         @else
             <p class="wc-terms">{{ __('withdrawal_cards.empty') }}</p>
         @endif

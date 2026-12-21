@@ -20,10 +20,11 @@ class WithdrawalCardController extends Controller
         $user = $request->user();
         $cardMinimum = (float) $user->currentVipLevel()?->min_withdraw_amount;
         $quota = WithdrawalCardService::quota($user, $cardMinimum);
-        abort_unless($quota, 404);
+        abort_unless($quota && ($quota['sales_open'] || $quota['has_cards']), 404);
 
         $owned = WithdrawalCardPurchase::where('user_id', $user->id)->get()->keyBy('withdrawal_card_id');
-        $cards = WithdrawalCard::where('is_active', true)->orWhereIn('id', $owned->keys())
+        $cards = WithdrawalCard::whereIn('id', $owned->keys())
+            ->when($quota['sales_open'], fn ($query) => $query->orWhere('is_active', true))
             ->orderBy('id')->get()->map(function (WithdrawalCard $card) use ($owned) {
                 $purchase = $owned->get($card->id);
                 $expiry = $purchase?->expires_at?->timezone(WithdrawalCardService::TIMEZONE);

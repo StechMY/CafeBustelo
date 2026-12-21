@@ -1,9 +1,9 @@
 <section class="wc-quota">
     <div class="wc-quota-heading">
         <h2>{{ __('withdrawal_cards.today') }}</h2>
-        @unless (request()->routeIs('withdrawal-cards.index'))
-            <a href="{{ route('withdrawal-cards.index') }}">{{ __('withdrawal_cards.title') }} <span aria-hidden="true">→</span></a>
-        @endunless
+        @if (($quota['sales_open'] || $quota['has_cards']) && ! request()->routeIs('withdrawal-cards.index'))
+            <a href="{{ route('withdrawal-cards.index') }}">{{ $quota['sales_open'] ? __('withdrawal_cards.title') : __('withdrawal_cards.my_cards') }} <span aria-hidden="true">→</span></a>
+        @endif
     </div>
     <dl>
         @foreach (['remaining' => 'remaining', 'used' => 'used', 'daily_limit' => 'limit'] as $field => $label)
