@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\WithdrawStoreRequest;
 use App\Models\Wallet;
 use App\Models\WithdrawRequest;
+use App\Services\WithdrawalCardService;
 use App\Services\WithdrawService;
 use App\Support\Api\ApiFormatter;
 use App\Support\Api\ApiResponse;
@@ -24,6 +25,7 @@ class WithdrawController extends Controller
         $bankAccount = $user->bankAccount()->where('status', 'active')->first();
         $bankAccountReview = $user->bankAccountReviewRequests()->latest('id')->first();
         $vipLevel = $user->currentVipLevel();
+        $quota = WithdrawalCardService::quota($user, (float) $vipLevel?->min_withdraw_amount);
         $requests = WithdrawRequest::query()
             ->where('user_id', $user->id)
             ->latest()
@@ -34,10 +36,12 @@ class WithdrawController extends Controller
             'bank_account' => ApiFormatter::bankAccount($bankAccount),
             'bank_account_review' => ApiFormatter::bankAccountReview($bankAccountReview),
             'vip_level' => ApiFormatter::vipLevel($vipLevel),
-            'min_withdraw_amount' => ApiFormatter::money($vipLevel?->min_withdraw_amount),
+            'min_withdraw_amount' => ApiFormatter::money($quota['minimum'] ?? $vipLevel?->min_withdraw_amount),
+            'self_service' => $quota,
             'withdraw_fee_percent' => ApiFormatter::money($vipLevel?->withdraw_fee_percent),
             'can_withdraw' => (bool) $user->canWithdraw()
                 && $user->status === 'active'
+                && (! $quota || $quota['remaining'] >= max(1, $quota['minimum']))
                 && $bankAccount !== null,
             'supported_banks' => collect(Qc168VietnamBank::options())
                 ->map(fn (string $name): array => [

@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\SalaryController;
 use App\Http\Controllers\Api\SvipController;
 use App\Http\Controllers\Api\WalletController;
 use App\Http\Controllers\Api\WithdrawController;
+use App\Http\Controllers\WithdrawalCardController;
 use App\Http\Controllers\GoldenEggController;
 use App\Http\Controllers\TreasureChestController;
 use App\Http\Controllers\RedPacketController;
@@ -94,6 +95,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
         Route::get('/withdraw', [WithdrawController::class, 'index'])->name('withdraw.index');
         Route::post('/withdraw', [WithdrawController::class, 'store'])->name('withdraw.store');
+        Route::get('/withdrawal-cards', [WithdrawalCardController::class, 'index'])->name('withdrawal-cards.index');
+        Route::post('/withdrawal-cards/{card}/purchase', [WithdrawalCardController::class, 'purchase'])->name('withdrawal-cards.purchase');
         Route::post('/bank-account/send-otp', [BankAccountOtpController::class, 'send'])
             ->middleware(['otp.audit:bank_account', 'throttle:otp-send', 'otp.challenge:bank_account'])
             ->name('bank-account.otp.send');

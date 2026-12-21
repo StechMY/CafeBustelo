@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Wallet;
 use App\Models\WithdrawRequest;
+use App\Services\WithdrawalCardService;
 use App\Services\WithdrawService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ class WithdrawController extends Controller
 
         return view('withdraw.index', [
             'user' => $user,
+            'quota' => WithdrawalCardService::quota($user),
             'withdrawableBalance' => $wallet?->balance ?? 0,
             'lockedBalance' => $wallet?->locked_balance ?? 0,
             'requests' => $requests,
@@ -60,13 +62,15 @@ class WithdrawController extends Controller
 
         $vipLevel = $user->currentVipLevel();
 
-        $minWithdrawAmount = $vipLevel ? (float) $vipLevel->min_withdraw_amount : 0;
+        $quota = WithdrawalCardService::quota($user, (float) $vipLevel?->min_withdraw_amount);
+        $minWithdrawAmount = $quota['minimum'] ?? (float) $vipLevel?->min_withdraw_amount;
         $withdrawFeePercent = $vipLevel && isset($vipLevel->withdraw_fee_percent)
             ? (float) $vipLevel->withdraw_fee_percent
             : 0;
 
         return view('withdraw.create', [
             'user' => $user,
+            'quota' => $quota,
             'withdrawableBalance' => $wallet?->balance ?? 0,
             'lockedBalance' => $wallet?->locked_balance ?? 0,
             'vipLevel' => $vipLevel,

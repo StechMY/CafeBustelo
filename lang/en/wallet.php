@@ -48,6 +48,7 @@ return [
     'back_to_wallet' => 'Back to Wallet',
 
     'types' => [
+        'withdrawal_card_purchase' => 'Withdrawal card purchase',
         'treasure_chest' => 'Treasure Chest Reward',
         'recharge_reversed' => 'Recharge Approval Reversed',
         'red_packet' => 'Red packet reward',

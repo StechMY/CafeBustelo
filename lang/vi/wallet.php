@@ -48,6 +48,7 @@ return [
     'back_to_wallet' => 'Quay lại ví',
 
     'types' => [
+        'withdrawal_card_purchase' => 'Mua thẻ rút tiền',
         'treasure_chest' => 'Thưởng rương kho báu',
         'recharge_reversed' => 'Hoàn tác phê duyệt nạp tiền',
         'red_packet' => 'Thưởng lì xì',

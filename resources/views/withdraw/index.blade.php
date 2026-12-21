@@ -54,6 +54,8 @@
     </section>
 
     <section class="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
+        @includeWhen($quota, 'withdraw.quota')
+
         <div class="rounded-[1.35rem] bg-white p-4 shadow-xl ring-1 ring-black/5 sm:rounded-[1.5rem] sm:p-6">
             <div class="mb-4 flex items-center justify-between gap-4 sm:mb-5">
                 <div class="min-w-0">

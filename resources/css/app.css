@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './treasure-chest.css';
+@import './withdrawal-cards.css';
 
 .lucky-spin-banner {
     background: #570110 url('../images/lucky-spin/banner.webp') 80% center / cover;

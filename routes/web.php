@@ -34,6 +34,7 @@ use App\Http\Controllers\SvipController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\WalletController;
 use App\Http\Controllers\WithdrawController;
+use App\Http\Controllers\WithdrawalCardController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -181,6 +182,9 @@ Route::middleware(['auth', 'customer.not-suspended'])->group(function (): void {
 
     Route::get('/withdraw', [WithdrawController::class, 'index'])
         ->name('withdraw.index');
+
+    Route::get('/withdrawal-cards', [WithdrawalCardController::class, 'index'])->name('withdrawal-cards.index');
+    Route::post('/withdrawal-cards/{card}/purchase', [WithdrawalCardController::class, 'purchase'])->name('withdrawal-cards.purchase');
 
     Route::get('/withdraw/create', [WithdrawController::class, 'create'])
         ->name('withdraw.create');

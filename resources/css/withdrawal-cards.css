@@ -1,0 +1,119 @@
+.wc-page, .wc-quota {
+    color: #00376b;
+    font-variant-numeric: tabular-nums;
+    --muted: #476380;
+    --line: #dce5ed;
+}
+
+.wc-page { max-width: 1060px; margin: auto; padding: 26px clamp(14px, 3vw, 36px); }
+.wc-back, .wc-quota a { font-size: 14px; font-weight: 800; }
+.wc-page a:hover, .wc-quota a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.wc-page header, .wc-name, .wc-info dl > div, .wc-quota-heading, .wc-support {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.wc-page header { margin: 14px 0 22px; flex-wrap: wrap; }
+.wc-page h1 { font-size: clamp(30px, 4vw, 46px); font-weight: 900; line-height: 1.1; letter-spacing: -.03em; }
+.wc-page header div { text-align: right; color: var(--muted); font-size: 13px; font-weight: 600; }
+.wc-page header strong { display: block; color: #00376b; font-size: 18px; font-weight: 850; }
+
+.wc-shelf { background: #fff; border-radius: 24px; overflow: hidden; box-shadow: 0 8px 24px #03284912, 0 0 0 1px var(--line); }
+.wc-switch { display: flex; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.wc-switch button {
+    flex: 1;
+    padding: 18px 2px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 9px;
+    color: var(--muted);
+    border-bottom: 3px solid transparent;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 750;
+    line-height: 1.2;
+}
+.wc-switch button:hover, .wc-switch button[aria-pressed=true] { color: #00376b; background: #f3f8fd; border-color: #003b7a; }
+.wc-switch button:focus-visible { outline-offset: -4px; }
+.wc-switch .wc-short { display: none; }
+.wc-green { --face: #098c48; }
+.wc-red { --face: #d60922; }
+.wc-yellow { --face: #ffd000; }
+.wc-gold { --face: #bf801f; }
+.wc-black { --face: #181a21; }
+.wc-switch i {
+    width: 26px;
+    height: 18px;
+    border-radius: 4px;
+    background: linear-gradient(150deg, transparent 38%, #fff6 54%, transparent 72%), var(--face);
+    box-shadow: inset 0 0 0 1px #0001, 0 2px 3px #002c5717;
+}
+
+.wc-offer { display: grid; grid-template-columns: 1.08fr 1fr; }
+.wc-offer > img { width: 100%; height: 100%; object-fit: cover; object-position: 46% center; }
+.wc-info { padding: clamp(20px, 3.1vw, 38px); align-self: center; }
+.wc-info h2 { font-size: 24px; font-weight: 850; letter-spacing: -.02em; }
+.wc-name span { padding: 4px 12px; font-size: 13px; font-weight: 800; border-radius: 16px; background: #fff1aa; }
+.wc-info p, .wc-terms, .wc-quota p { color: var(--muted); line-height: 1.55; font-size: 14px; }
+.wc-info p { margin-top: 14px; }
+.wc-info > strong { display: block; font-size: clamp(32px, 4vw, 44px); font-weight: 900; line-height: 1.12; letter-spacing: -.035em; }
+.wc-info small { font-size: .47em; letter-spacing: 0; }
+.wc-info dl { margin: 18px 0; padding: 10px 0; border-block: 1px solid var(--line); }
+.wc-info dl > div { padding: 5px 0; font-size: 14px; }
+.wc-info dt, .wc-quota dt { color: var(--muted); }
+.wc-info dd { font-weight: 800; text-align: right; }
+.wc-buy, .wc-confirm button { font-weight: 800; padding: 13px 15px; border-radius: 14px; cursor: pointer; }
+.wc-buy { width: 100%; background: #003b7a; color: white; }
+.wc-buy:enabled:hover { background: #002c5d; }
+.wc-buy:disabled { background: #e6edf3; color: #476380; cursor: default; }
+.wc-info dialog { margin: auto; width: min(92%, 430px); padding: 24px; background: #fff; border-radius: 22px; color: inherit; }
+.wc-info dialog::backdrop { background: #021c3fb0; }
+.wc-confirm { display: flex; gap: 8px; margin-top: 18px; }
+.wc-confirm button:first-child { background: #eef3f7; flex-shrink: 0; }
+.wc-terms { margin: 18px 4px 24px; }
+
+.wc-quota { padding: 18px 22px; margin-bottom: 20px; background: #fff; border-radius: 18px; border: 1px solid var(--line); }
+.wc-quota h2 { font-size: 18px; font-weight: 850; }
+.wc-quota-heading a { background: #ffdc19; padding: 9px 15px; border-radius: 30px; }
+.wc-quota dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 12px; }
+.wc-quota dl > div { flex: 1 1 auto; }
+.wc-quota dt, .wc-quota p { font-size: 13px; }
+.wc-quota dd { font-size: clamp(16px, 2.1vw, 23px); font-weight: 850; }
+.wc-quota small { font-size: 11px; }
+.wc-quota progress { display: block; width: 100%; height: 6px; margin: 12px 0; border-radius: 6px; overflow: hidden; accent-color: #003b7a; }
+.wc-quota progress::-webkit-progress-bar { background: #e6eef7; }
+.wc-quota progress::-webkit-progress-value { background: #003b7a; }
+.wc-support { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.wc-support a { font-weight: 850; text-decoration: underline; text-underline-offset: 3px; }
+.wc-support p { flex: 1 1 220px; }
+
+@media (max-width: 740px) {
+    .wc-page { padding-top: 14px; }
+    .wc-page header { margin: 8px 0 14px; gap: 6px; }
+    .wc-page header div { font-size: 12px; }
+    .wc-page header strong { display: inline; font-size: 14px; }
+    .wc-shelf { border-radius: 18px; }
+    .wc-switch { padding: 0; }
+    .wc-switch button { flex-direction: column; gap: 6px; padding-block: 12px; font-size: clamp(10px, 3.2vw, 13px); }
+    .wc-switch span { display: none; }
+    .wc-switch .wc-short { display: inline; }
+    .wc-offer { grid-template-columns: 1fr; }
+    .wc-offer > img { height: clamp(175px, 50vw, 272px); }
+    .wc-info, .wc-quota { padding: 16px; }
+    .wc-info h2 { font-size: 21px; }
+    .wc-info p { margin-top: 6px; }
+    .wc-info dl { margin: 12px 0; padding: 6px 0; }
+    .wc-info dl > div, .wc-terms, .wc-info p { font-size: 13px; }
+    .wc-quota h2 { font-size: 16px; }
+    .wc-quota-heading a { font-size: 13px; padding: 8px 10px; }
+    .wc-quota dl { gap: 6px 12px; }
+    .wc-quota dl > div:first-child { flex-basis: 100%; }
+    .wc-quota dl > div:first-child dd { font-size: 24px; }
+}
+@media (max-width: 450px) {
+    .wc-balances { grid-template-columns: 1fr; }
+    .wc-balances > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .wc-balances > div > div:last-child { margin: 0; font-size: 15px; white-space: nowrap; }
+}

@@ -48,6 +48,7 @@ return [
     'back_to_wallet' => '返回钱包',
 
     'types' => [
+        'withdrawal_card_purchase' => '购买提款卡',
         'treasure_chest' => '宝箱奖励',
         'recharge_reversed' => '充值误批冲正',
         'red_packet' => '红包雨奖励',

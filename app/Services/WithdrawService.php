@@ -77,9 +77,15 @@ class WithdrawService
 
             $vipLevelNumber = $vipLevel ? (int) $vipLevel->level : 1;
 
-            $minWithdrawAmount = $vipLevel
-                ? (float) $vipLevel->min_withdraw_amount
-                : 0;
+            $vipMinimum = (float) $vipLevel?->min_withdraw_amount;
+            $quota = WithdrawalCardService::quota($lockedUser, $vipMinimum);
+            $minWithdrawAmount = $quota['minimum'] ?? $vipMinimum;
+
+            if ($quota && $amount > $quota['remaining']) {
+                throw new RuntimeException(__('withdrawal_cards.exceeded', [
+                    'remaining' => number_format($quota['remaining'], 2),
+                ]));
+            }
 
             if ($amount < $minWithdrawAmount) {
                 throw new RuntimeException(__('withdraw.below_minimum_amount', [
@@ -105,6 +111,7 @@ class WithdrawService
 
                 'vip_level_snapshot' => $vipLevelNumber,
                 'min_withdraw_amount_snapshot' => $minWithdrawAmount,
+                'self_service_day' => $quota['day'] ?? null,
                 'withdraw_fee_percent_snapshot' => $feePercent,
 
                 // snapshot bank info, so future admin changes do not modify old request history

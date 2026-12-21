@@ -61,6 +61,7 @@ class WithdrawRequest extends Model
 
         'vip_level_snapshot',
         'min_withdraw_amount_snapshot',
+        'self_service_day',
         'withdraw_fee_percent_snapshot',
 
         'bank_name',

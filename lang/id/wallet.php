@@ -38,6 +38,7 @@ return [
     'no_transactions_desc' => 'Riwayat transaksi dompet Anda akan muncul di sini.',
     'back_to_wallet' => 'Kembali ke Dompet',
     'types' => [
+        'withdrawal_card_purchase' => 'Pembelian kartu penarikan',
         'treasure_chest' => 'Hadiah Peti',
         'recharge_reversed' => 'Pembatalan Persetujuan Deposit',
         'red_packet' => 'Hadiah angpau',
